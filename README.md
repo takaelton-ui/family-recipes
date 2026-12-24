@@ -31,6 +31,6 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 
 - Run `supabase/library.sql` in the SQL editor. It can be run again safely.
 - Deploy `supabase/functions/library` as a function named `library`, with JWT verification on. It reads titles from photos with the same `GEMINI_API_KEY`.
-- Book details and covers come from Google Books and Open Library, straight from the browser.
+- Book details, covers, summaries and authors come from Open Library and Wikipedia, straight from the browser.
 
 `apps.js` is the "Our apps" page that every family app shows. Add an app to the list there and it appears everywhere.

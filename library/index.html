@@ -62,6 +62,8 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:15px}label.f>*{font-weigh
 .pile{flex-direction:column;justify-content:flex-end;align-items:stretch;width:min(224px,50%);padding-inline:4px}.spine.box{writing-mode:horizontal-tb;width:100%;height:54px;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding:0 14px;text-align:left;background:linear-gradient(#fff3,#0000 14% 84%,#0004),var(--c)}.spine.box.out{background:none}.spine.box::before,.spine.box::after{display:none}.spine.box b,.spine.box i{max-width:100%;max-height:none;white-space:nowrap;text-overflow:ellipsis}.spine.box:hover{transform:none}
 .cover.lid{aspect-ratio:1;align-self:end}.kindrow{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px;align-items:center}
 .apps{display:grid;gap:12px}.app{display:grid;gap:4px;align-content:end;min-height:112px;padding:16px 18px;background:var(--c);color:#fff;text-decoration:none;font-weight:400}.app[style*=f26a1b]{color:#1b1718}.app b{font:500 26px/1.1 var(--head)}
+
+.shots{grid-template-columns:44px minmax(0,1fr);align-items:start}.shot{display:flex;align-items:center;gap:8px;cursor:pointer}.shot:focus-within{outline:3px solid var(--link)}
 /* book */
 .book{display:grid;grid-template-columns:minmax(110px,190px) minmax(0,1fr);gap:20px;align-items:end;background:var(--band);margin:-14px -20px 0;padding:24px 20px}
 .cover{aspect-ratio:2/3;background:linear-gradient(90deg,#0004,#fff1 5%,#0000 9%),var(--c);color:var(--k);padding:16px 12px 14px 20px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 20px #0004;overflow:hidden}.cover b{font:600 clamp(16px,4.300vw,23px)/1.1 var(--sf);overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}.cover i{font:500 13px/1.25 "Instrument Sans"}
@@ -80,11 +82,11 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <body>
 <div id="app"><div class="top"><div class="wrap"><h1>Our Library</h1><p role="status">Opening the library…</p></div></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="../config.js?v=d5baf8e4"></script>
-<script src="../vendor/supabase.js?v=d5baf8e4"></script>
-<script src="../apps.js?v=d5baf8e4"></script>
-<script src="store.js?v=d5baf8e4"></script>
-<script src="app.js?v=d5baf8e4"></script>
+<script src="../config.js?v=6e1bda2e"></script>
+<script src="../vendor/supabase.js?v=6e1bda2e"></script>
+<script src="../apps.js?v=6e1bda2e"></script>
+<script src="store.js?v=6e1bda2e"></script>
+<script src="app.js?v=6e1bda2e"></script>
 <script>addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)</script>
 </body>
 </html>

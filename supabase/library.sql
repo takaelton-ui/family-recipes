@@ -47,6 +47,28 @@ create table if not exists public.library_marks (
 );
 create index if not exists library_marks_user on public.library_marks (user_id);
 
+-- Added later: summaries, information about authors, and your own cover photos.
+alter table public.library_items add column if not exists summary text not null default '' check (length(summary) <= 4000);
+alter table public.library_items add column if not exists summary_from text not null default '' check (length(summary_from) <= 80);
+alter table public.library_items drop constraint if exists library_items_cover_url_check;
+alter table public.library_items add constraint library_items_cover_url_check
+  check (cover_url = '' or cover_url ~ '^https://(books\.google\.com|covers\.openlibrary\.org)/' or cover_url ~ '^photo:[0-9a-f-]{36}\.jpg$');
+create table if not exists public.library_authors (
+  name text primary key check (length(trim(name)) between 1 and 200),
+  about text not null default '' check (length(about) <= 4000), -- empty: looked for and nothing found, or not the right person
+  about_from text not null default '' check (length(about_from) <= 80),
+  about_url text not null default '' check (about_url = '' or about_url ~ '^https://(openlibrary\.org|[a-z]+\.wikipedia\.org)/')
+);
+alter table public.library_authors enable row level security;
+revoke all on public.library_authors from anon, authenticated;
+grant select, insert, update on public.library_authors to authenticated;
+drop policy if exists "members read authors" on public.library_authors;
+drop policy if exists "members add authors" on public.library_authors;
+drop policy if exists "members change authors" on public.library_authors;
+create policy "members read authors" on public.library_authors for select to authenticated using ((select private.is_member()));
+create policy "members add authors" on public.library_authors for insert to authenticated with check ((select private.is_member()));
+create policy "members change authors" on public.library_authors for update to authenticated using ((select private.is_member())) with check ((select private.is_member()));
+
 alter table public.library_shelves enable row level security;
 alter table public.library_items enable row level security;
 alter table public.library_marks enable row level security;
