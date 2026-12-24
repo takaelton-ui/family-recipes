@@ -8,7 +8,9 @@
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
 
   const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], ah: [], usuals: [], photos: {} };
-  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', qty: {}, sent: '', usual: false, iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
+  const kept = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { /* private browsing */ } return v || ''; };
+  const LOOKS = { grid: 'Tiles', big: 'Large photos', rows: 'Compact list' }, SORTS = { name: 'name', cat: 'category', rating: 'rating', time: 'quickest', few: 'fewest ingredients', new: 'newest', home: 'what we have', luck: 'surprise me' };
+  const ui = { look: LOOKS[kept('look')] ? kept('look') : 'grid', luck: 1, owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', qty: {}, sent: '', usual: false, iq: '', sort: SORTS[kept('sort')] ? kept('sort') : 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
   let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
 
   // ---------- helpers ----------
@@ -181,9 +183,10 @@
 
     home: () => `<div><div class="shelf"><div class="wrap"><p class="folio"><span>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span></p><h1>${window.Logo.side}</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}
       <div class="find"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Dish, ingredient, tag…" value="${esc(ui.q)}"></label><button class="icon sift" data-do="filters" aria-label="Filters">${icon('filter')}<i id="fn" hidden></i></button></div></div></div>
-      <main class="wrap"><div id="lead"></div><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
+      <main class="wrap"><div id="lead"></div><div id="picks"></div><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
       <div id="cats" class="cats" role="group" aria-label="Category"></div><div id="pills" class="pills"></div>
-      <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort"><option value="name">name</option><option value="rating">rating</option><option value="time">time</option><option value="new">newest</option>${stocked() ? '<option value="home">what we have</option>' : ''}</select></label></div>
+      <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort">${Object.entries(SORTS).filter(([k]) => k !== 'home' || stocked()).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>
+      <div class="looks" role="group" aria-label="How to show the recipes">${Object.entries(LOOKS).map(([k, l]) => `<button class="icon" data-do="look" data-k="${k}" aria-pressed="${ui.look === k}" aria-label="${l}" title="${l}">${icon(k)}</button>`).join('')}</div>
       <div id="list" class="list"></div></main>${tabs('home')}</div>`,
 
     pantry: () => `<div>${bar('Ingredients', '<button class="link" data-do="addnew">Add new</button>')}<main class="page wide"><label class="search">${icon('search')}<input id="iq" type="search" aria-label="Search ingredients" placeholder="English or Dutch" value="${esc(ui.iq)}"></label>
@@ -274,11 +277,19 @@
 
     add: () => {
       const o = (act, k, t, d) => `<button class="opt" data-do="${act}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
-      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a website', 'Or a YouTube video')}${o('scan', 'photo', 'From a photo or PDF', 'A cookbook page, a handwritten recipe or a screenshot')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}</main>`;
+      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a website', 'Or a YouTube video')}${o('scan', 'photo', 'From a photo or PDF', 'A cookbook page, a handwritten recipe or a screenshot')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}${linkOnly().length || linkIdeas().length ? o('links', 'link', 'Complete recipes with only a link', linkOnly().length + ' to complete, and check for dead links') : ''}</main>`;
     },
 
     scan: () => bar('From a photo or PDF') + (S.demo ? `<main class="page"><h2>This works in the real app</h2><p>Take a photo of a cookbook page or a handwritten recipe, and Google AI fills in the recipe with the Dutch names.</p></main>`
       : `<main class="page"><p>Photos of one recipe: a cookbook page, a handwritten card or a screenshot. You can choose more photos when it runs over several pages.</p><label class="btn file">${icon('photo')}Take or choose photos<input type="file" id="scan" accept="image/*,application/pdf" multiple></label><p id="busy" role="status" class="muted"></p><p class="muted">The photos go to Google AI to be read. You check the result before it is saved.</p></main>`),
+
+    links: () => {
+      const L = ui.links, xs = linkOnly(), n = xs.length;
+      const say = { ok: 'Completed', blocked: 'Website blocks it', dead: 'Link is dead', none: 'No recipe on the page', live: 'Link works', busy: 'Busy…' };
+      const line = x => `<li><button class="pl" data-do="open" data-id="${esc(x.id)}"><b>${esc(x.title)}</b><small class="${x.state === 'dead' ? 'st-need' : ''}">${say[x.state] || 'Waiting'}</small></button><a class="link" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open link</a></li>`;
+      return bar('Recipes with only a link') + `<main class="page">${S.demo ? '<p>This works in the real app.</p>' : !L ? n ? `<p>${n} ${n === 1 ? 'recipe has' : 'recipes have'} only a link${linkIdeas().length ? ', and ' + linkIdeas().length + ' idea pages hold links' : ''}. The app visits each page, saves the ingredients and the steps, and checks which links still work.</p><button class="btn" data-do="links-go">Complete them all</button>` : '<p>Every recipe has its ingredients or steps.</p>' + (linkIdeas().length ? '<button class="btn second" data-do="links-go">Check the links on the idea pages</button>' : '')
+        : `<div class="going"><b role="status">${L.done < L.rows.length ? `Checked ${L.done} of ${L.rows.length}` : `Done: ${L.rows.filter(x => x.state === 'ok').length} completed`}</b><i><span style="width:${Math.round(100 * L.done / L.rows.length)}%"></span></i></div>${L.done < L.rows.length ? '<p class="muted">Keep this screen open.</p>' : L.rows.some(x => /blocked|none/.test(x.state)) ? '<p>For the ones that did not work: open the link, copy the recipe text, then open the recipe here, tap the pencil and add it. A screenshot through From a photo or PDF works too.</p>' : ''}<ul class="linklist">${L.rows.map(line).join('')}</ul>`}</main>`;
+    },
 
     paste: () => bar('Paste text') + `<main class="page"><form data-form="paste"><label>The whole recipe<textarea id="pasted" rows="14" required placeholder="Pancakes&#10;Serves 4&#10;&#10;Ingredients&#10;200 g flour&#10;2 eggs&#10;&#10;Method&#10;Mix and bake."></textarea></label><p class="muted">You check the result before it is saved.</p><button class="btn">Read the recipe</button></form></main>`,
 
@@ -323,9 +334,20 @@
     ? `<details class="ir" data-row="head" ${open === true ? 'open' : ''}><summary><h3>${esc(i.head || 'New heading')}</h3><span></span><span class="chev">${icon('down')}</span></summary><div class="in"><span hidden></span><span hidden></span><label>Heading<input data-f="head" value="${esc(i.head)}" placeholder="For the sauce"></label><button type="button" class="btn plain" data-do="unrow">Remove heading</button></div></details>`
     : `<details class="ir" data-row="ing" ${open === true || (!i.en && !i.nl) ? 'open' : ''}><summary>${gist(i)}</summary><div class="in"><label>Amount<input data-f="amount" value="${esc(i.amount)}"></label><label>Unit<select data-f="unit">${UNITS.map(u => `<option value="${u}" ${u === (i.unit || '') ? 'selected' : ''}>${u || 'none'}</option>`).join('')}</select></label><label>English name<input data-f="en" value="${esc(i.en)}" autocapitalize="sentences"></label><label>Dutch name<input lang="nl" data-f="nl" value="${esc(i.nl)}" ${i.nl && T.norm(T.toDutch(i.en)) === T.norm(i.nl) ? 'data-auto="1"' : ''}></label><label>Preparation<input data-f="note" value="${esc(i.note)}" placeholder="chopped"></label><button type="button" class="btn plain" data-do="unrow">Remove ingredient</button></div></details>`;
 
-  function render(move) { root.dataset.move = move || ''; root.innerHTML = views[top().v](top()); if (top().v === 'home') { $('#sort').value = ui.sort; list(); } if (top().v === 'edit') checkNames(); if (top().v === 'pantry') items(); }
+  function render(move) { root.dataset.move = move || ''; root.innerHTML = views[top().v](top()); if (top().v === 'home') { if (ui.sort === 'home' && !stocked()) ui.sort = 'name'; $('#sort').value = ui.sort; list(); } if (top().v === 'edit') checkNames(); if (top().v === 'pantry') items(); }
 
-  function card(r) { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${stocked() && (ui.sort === 'home' || ui.f.miss) && sayMiss(r) ? `<span class="miss">${sayMiss(r)}</span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}${!s && !r.minutes && r.category ? `<span>${esc(r.category)}</span>` : ''}</span></span></button>`; }
+  // The photo and the name open the recipe; category and cuisine are links of their own.
+  function card(r) {
+    const s = score(r.id), miss = stocked() && (ui.sort === 'home' || ui.f.miss) && sayMiss(r), n = r.ingredients.filter(i => !i.head).length;
+    const tag = (k, v) => v ? `<button class="go" data-do="jump" data-k="${k}" data-v="${esc(v)}" aria-label="Show all: ${esc(v)}">${esc(v)}</button>` : '';
+    return `<article class="rc"><button class="open" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><b>${esc(r.title)}</b></button><div class="facts">${tag('cat', r.category)}${tag('cuisine', r.cuisine)}${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${miss ? `<span class="miss">${miss}</span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}${ui.sort === 'few' && n ? `<span>${n} ingredients</span>` : ''}</div></article>`;
+  }
+  function recommend(show) {
+    const box = $('#picks'); if (!show || db.recipes.length < 12) { box.innerHTML = ''; return; }
+    if (box.firstChild) return;
+    const rows = window.Season.picks(db.recipes, new Date(), { score: r => score(r.id), photo: r => !!db.photos[r.photo_path], lacks: stocked() ? r => lacks(r).length : null, uses: r => [...usage().of.get(r.id).values()].map(m => m.en) });
+    box.innerHTML = rows.map(x => `<section class="rail"><h2>${esc(x.title)}</h2>${x.why ? `<p class="muted">${esc(x.why)}</p>` : ''}<div class="track" tabindex="0" role="group" aria-label="${esc(x.title)}">${x.recipes.map(card).join('')}</div></section>`).join('') + '<h2 class="all">All recipes</h2>';
+  }
   const nameOf = k => { const u = usage().by.get(k); return u ? u.item.en : k; };
   // The cover story: another recipe with a good photo every day.
   const notLead = () => { try { return JSON.parse(localStorage.getItem('notlead') || '[]'); } catch (e) { return []; } };
@@ -346,15 +368,17 @@
   }
   function list() {
     const q = T.norm(ui.q), n = active(ui.f), title = r => T.norm(r.title).includes(q) ? 0 : 1, gap = r => usage().of.get(r.id).size ? lacks(r).length : 1e6;
-    const rs = found().sort((a, b) => (q ? title(a) - title(b) : 0) || (ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'home' ? gap(a) - gap(b) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : ui.sort === 'new' ? String(b.created_at || '').localeCompare(String(a.created_at || '')) : 0) || a.title.localeCompare(b.title));
+    const place = r => { const i = CATS.indexOf(r.category); return i < 0 ? 99 : i; }, size = r => r.ingredients.filter(i => !i.head).length || 999, luck = r => { let h = ui.luck; for (const c of String(r.id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
+    const rs = found().sort((a, b) => (q ? title(a) - title(b) : 0) || (ui.sort === 'cat' ? place(a) - place(b) : ui.sort === 'few' ? size(a) - size(b) : ui.sort === 'luck' ? luck(a) - luck(b) : ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'home' ? gap(a) - gap(b) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : ui.sort === 'new' ? String(b.created_at || '').localeCompare(String(a.created_at || '')) : 0) || a.title.localeCompare(b.title));
     $('#count').textContent = rs.length + (rs.length === 1 ? ' recipe' : ' recipes');
     $('#fn').hidden = !n; $('#fn').textContent = n; $('.sift').setAttribute('aria-label', n ? 'Filters, ' + n + ' active' : 'Filters');
     const cs = count(r => r.category);
     $('#cats').innerHTML = cs.size > 1 ? ['', ...CATS.filter(c => cs.has(c)), ...[...cs.keys()].filter(c => !CATS.includes(c))].map(c => `<button data-do="cat" data-v="${esc(c)}" aria-pressed="${ui.f.cat === c}">${esc(c || 'Everything')}</button>`).join('') : '';
     const f = ui.f, ps = [f.cuisine && ['cuisine', f.cuisine], f.tag && ['tag', f.tag], f.max && ['max', 'Up to ' + time(f.max)], f.min && ['min', f.min + ' stars or more'], f.extra && ['extra', EXTRA[f.extra][0]], f.miss && ['miss', MISS[f.miss][0]], ...f.has.map(k => ['has', 'With ' + nameOf(k).toLowerCase(), k]), ...f.not.map(k => ['not', 'No ' + nameOf(k).toLowerCase(), k])].filter(Boolean);
     $('#pills').innerHTML = ps.map(([k, l, v]) => `<button data-do="unpill" data-k="${k}" data-v="${esc(v || '')}" aria-label="Remove filter: ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('') + (ps.length > 1 ? '<button class="link" data-do="nofilter">Clear all</button>' : '');
-    lead(!q && !n && !ui.f.cat && ui.owner === 'all');
-    $('#list').innerHTML = rs.map(card).join('')
+    const calm = !q && !n && !ui.f.cat && ui.owner === 'all'; lead(calm); recommend(calm);
+    const head = c => `<h2 class="part">${esc(c || 'No category')}</h2>`; $('#list').className = 'list look-' + ui.look;
+    $('#list').innerHTML = rs.map((r, i) => (ui.sort === 'cat' && !q && (!i || rs[i - 1].category !== r.category) ? head(r.category) : '') + card(r)).join('')
       || `<div class="empty"><span class="pic">${window.Icons.dish({ title: '' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or fewer filters.' : 'Tap Add to bring in the first one.'}</p>${n || ui.q ? '<button class="btn second" data-do="nofilter">Clear search and filters</button>' : ''}</div>`;
   }
   function items() {
@@ -519,7 +543,7 @@
     if (x.dataset.stat) { const s = db.stock.find(y => y.id === x.dataset.stat), was = s.status, now = x.value; s.status = now; shelf_ = null; items(); S.stockSave({ id: s.id, status: now }).then(() => toast(s.en + ': ' + STATUS[now])).catch(e => { s.status = was; shelf_ = null; if (top().v === 'pantry') items(); fail(e); }); return; }
     if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
     if (x.dataset.pack) { ui.pack.picked[x.checked ? 'add' : 'delete'](+x.dataset.pack); again(); return; }
-    if (x.id === 'sort') { ui.sort = x.value; list(); }
+    if (x.id === 'sort') { ui.sort = x.value; ui.luck = Math.floor(Math.random() * 1e9); kept('sort', x.value); list(); }
     if (x.id === 'section') { ui.section = x.value; ui.pages = null; ui.picked = new Set(); render(); if (x.value) loadPages(); }
     if (x.dataset.page) { ui.picked[x.checked ? 'add' : 'delete'](x.dataset.page); const y = scrollY; render(); scrollTo(0, y); }
     if (x.dataset.shot && x.files[0]) { const s = shots.get(x.dataset.shot); s.file = x.files[0]; s.preview = URL.createObjectURL(s.file); x.closest('.sp').innerHTML = stepPic(x.dataset.shot); dirty = true; return; }
@@ -642,7 +666,8 @@
     next: () => turn(1), prev: () => turn(-1),
     play: b => { const f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + b.dataset.v + '?autoplay=1&playsinline=1&rel=0' + (+b.dataset.t ? '&start=' + b.dataset.t : ''); f.title = 'Recipe video'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; b.parentNode.replaceChildren(f); },
     unlead: b => { try { localStorage.setItem('notlead', JSON.stringify([...notLead(), b.dataset.id].slice(-300))); } catch (e) { /* private browsing: only for now */ } $('#lead').innerHTML = ''; lead(true); },
-    web: () => go('web'), scan: () => go('scan'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
+    look: b => { ui.look = b.dataset.k; kept('look', ui.look); $$('.looks button').forEach(x => x.setAttribute('aria-pressed', x === b)); list(); },
+    links: () => go('links'), 'links-go': () => linksGo(), web: () => go('web'), scan: () => go('scan'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
     timer: b => startTimer(+b.dataset.m),
     back: () => { if (top().v === 'edit' && ui.queue.length) return leave().then(ok => { if (ok) { ui.queue = []; stack.pop(); render(); scrollTo(0, 0); } }); return back(); },
     settings: () => { if (top().v !== 'settings') go('settings'); }, add: () => go('add'), paste: () => go('paste'), open: b => go('recipe', { id: b.dataset.id }),
@@ -690,6 +715,37 @@
   function addRow(i) { $('#rows').insertAdjacentHTML('beforeend', rowHtml(i, true)); const r = $('#rows').lastElementChild; $('input', r).focus(); dirty = true; }
   root.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) busy(b, () => acts[b.dataset.do](b)); });
 
+  // ---------- recipes that are only a link ----------
+  const urlsOf = r => [...new Set((r.notes || '').match(/https?:\/\/[^\s<>"]+/g) || [])].filter(u => !Web.youtube(u));
+  function linkOnly() { return db.recipes.filter(r => !r.ingredients.length && !r.steps.length && safeUrl(r.source_url) && r.category !== 'Ideas'); }
+  function linkIdeas() { return db.recipes.filter(r => r.category === 'Ideas' && !r.ingredients.length && (urlsOf(r).length || safeUrl(r.source_url))); }
+  async function linksGo() {
+    const rows = [...linkOnly().map(r => ({ id: r.id, title: r.title, url: r.source_url })), ...linkIdeas().flatMap(r => [...new Set([safeUrl(r.source_url), ...urlsOf(r)].filter(Boolean))].map(url => ({ id: r.id, title: r.title, url, idea: true })))];
+    const L = ui.links = { rows, done: 0 }, show = () => { if (top().v === 'links') { const y = scrollY; render(); scrollTo(0, y); } }; show();
+    const todo = [...rows], one = async () => {
+      for (let x; (x = todo.shift());) {
+        x.state = 'busy'; show();
+        try {
+          const page = await S.fetchPage(x.url);
+          if (x.idea) x.state = 'live';
+          else {
+            const r = db.recipes.find(y => y.id === x.id), d = JSON.parse(JSON.stringify(r)); let w = Web.read(page.html, page.url), ai = false;
+            if (!w || !w.ingredients.length) { ai = true; w = fromAI(await S.readRecipe({ text: Web.text(page.html) }), {}); }
+            if (!w.ingredients.length && !w.steps.length) throw new Error('No recipe');
+            Object.assign(d, { ingredients: w.ingredients, steps: w.steps, servings: w.servings || d.servings, minutes: w.minutes || d.minutes, video_url: d.video_url || w.video_url || '', notes: [d.notes, ai ? 'Read from the website by Google AI. Check the amounts.' : ''].filter(Boolean).join('\n\n') });
+            await fetchPhotos(d, d.photo_path ? null : w.image, S.fetchImage);
+            if (d.file) d.photo_path = await S.addPhoto(d.file);
+            const steps = []; for (const s of d.steps) { const photo = s.file ? await S.addPhoto(s.file) : s.photo; steps.push(photo ? { text: s.text, photo } : { text: s.text }); }
+            for (const k of ['file', 'preview', 'warn']) delete d[k];
+            await S.save({ ...d, steps }, d.id); x.state = 'ok';
+          }
+        } catch (e) { console.error(x.url, e); x.state = /\((404|410)\)|could not be reached/i.test(e.message) ? 'dead' : /did not allow|\(\d{3}\)/i.test(e.message) ? 'blocked' : 'none'; if (x.idea && x.state === 'none') x.state = 'live'; }
+        L.done++; show();
+      }
+    };
+    await Promise.all([one(), one()]);
+    const order = ['ok', 'blocked', 'none', 'dead', 'live']; rows.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)); await reload(); show();
+  }
   // ---------- Google AI reads a recipe ----------
   const say = t => { const b = $('#busy'); if (b) b.textContent = t; };
   function fromAI(r, extra) {
