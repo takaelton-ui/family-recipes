@@ -60,23 +60,31 @@
       const p = (x, y, k) => `<circle cx="${x}" cy="${y + 4}" r="${k}" fill="#A9651F"/><circle cx="${x}" cy="${y}" r="${k}" fill="#F2C271"/><circle cx="${x}" cy="${y}" r="${k - 5}" fill="#D98F3A"/>`;
       return ['sky', cutlery + plate(69) + p(92, 109, 41) + p(108, 104, 41) + p(98, 95, 42) + '<path d="M70 88c6-20 46-24 56-4 8 12-2 18-1 28 1 12-12 10-12 0 0-9-10-6-11 2-1 12-14 10-13-2 1-9-24-6-19-24z" fill="#8A3F12" opacity=".9"/><rect x="88" y="78" width="22" height="19" rx="4" transform="rotate(-12 99 87)" fill="#FFE58A"/><rect x="90" y="79" width="14" height="6" rx="3" transform="rotate(-12 97 82)" fill="#FFF6CC"/>' + berry(134, 126, 1.200, '#40397A') + berry(146, 114, 1, '#40397A') + berry(64, 131, 1.200, '#D22F45') + leaf(143, 128, 60, .9)];
     },
+    juice(r, t) {
+      const c = /beet|biet|berr|bes|grape/.test(t) ? '#B3315B' : /green|spinach|kale|groen/.test(t) ? '#7FA83C' : /melon|mango/.test(t) ? '#FF9E57' : '#F47C20';
+      return ['sky', '<ellipse cx="106" cy="172" rx="50" ry="8" opacity=".16"/><path d="M122 18l14 4-26 90-8-2z" fill="#E2502F"/><path d="M60 48h80l-9 116a10 10 0 0 1-10 9H79a10 10 0 0 1-10-9z" fill="#fff" opacity=".55"/><path d="M64 70h72l-7 90a9 9 0 0 1-9 8H80a9 9 0 0 1-9-8z" fill="' + c + '"/><ellipse cx="100" cy="70" rx="36" ry="6" fill="#fff" opacity=".45"/><path d="M74 82l5 66" stroke="#fff" stroke-opacity=".6" stroke-width="6" stroke-linecap="round"/>' + slice(142, 50, 15, 1.5, c, '#FFD27A') + leaf(38, 158, 60, 1.6) + leaf(52, 166, 100, 1.3) + berry(160, 160, 1.6, c) + berry(174, 168, 1.2, c)];
+    },
+    book() {
+      return ['sage', '<rect x="26" y="50" width="156" height="112" rx="8" opacity=".18"/><path d="M22 44h74q4 0 4 4v104H22a6 6 0 0 1-6-6V50a6 6 0 0 1 6-6zM178 44h-74q-4 0-4 4v104h78a6 6 0 0 0 6-6V50a6 6 0 0 0-6-6z" fill="#E2502F"/><path d="M26 38h62q12 0 12 10v98q0-8-12-8H26zM174 38h-62q-12 0-12 10v98q0-8 12-8h62z" fill="#FFF9EC"/><path d="M100 48v98" stroke="#E0CFB4" stroke-width="2"/><circle cx="60" cy="74" r="23" fill="#8FC3E3"/><circle cx="60" cy="74" r="17" fill="#fff"/><circle cx="60" cy="74" r="12" fill="#D9822B"/><path d="M40 110h40M40 120h28M118 60h40M118 72h40M118 84h30M118 100h40M118 112h40M118 124h22" stroke="#C9B79C" stroke-width="4" stroke-linecap="round"/><path d="M146 38h12v34l-6-6-6 6z" fill="#FFCB47"/>'];
+    },
     stew(r) {
       return ['butter', '<circle cx="104" cy="108" r="70" opacity=".16"/><path d="M20 84h16v32H20a10 10 0 0 1-10-10V94a10 10 0 0 1 10-10zM164 84h16a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10h-16z" fill="#1F5A60"/><circle cx="100" cy="100" r="69" fill="#2F7F86"/><circle cx="100" cy="100" r="60" fill="#1F5A60"/><circle cx="100" cy="101" r="57" fill="#B5451F"/><path d="M52 92c4-20 22-36 44-37" fill="none" stroke="#E2814F" stroke-width="4" stroke-linecap="round"/>' +
         spots(r, 11, 45, 100, 102, (x, y, a) => g(x, y, a, 1, '<rect x="-9" y="-7" width="18" height="14" rx="5" fill="#6E2E14"/><rect x="-7" y="-6" width="11" height="6" rx="3" fill="#A35530"/>')) + spots(r, 8, 40, 106, 96, (x, y) => `<circle cx="${x}" cy="${y}" r="7.500" fill="#F08A24"/><circle cx="${x}" cy="${y}" r="4" fill="#FFB85C"/>`) + spots(r, 6, 36, 94, 106, (x, y, a) => g(x, y, a, 1, '<rect x="-7" y="-6" width="14" height="12" rx="4" fill="#F7DC93"/>')) + leaf(96, 88, 30, 1.2) + leaf(108, 96, 100, 1.1) + leaf(94, 102, -60, 1)];
     }
   };
   const RULES = [
-    ['soup', /soup|soep|broth|bouillon\b|bisque|chowder/], ['mash', /stamppot|mash|hutspot|puree/], ['pancakes', /pancake|pannenkoek|poffer|waffle|wafel|crepe/],
+    ['soup', /soup|soep|broth|bouillon\b|bisque|chowder/], ['mash', /stamppot|mash|hutspot|puree/], ['juice', /juice|\bsap\b|smoothie|grapefruity|melon boost|garlic monster|beet cool/], ['pancakes', /oats|pancake|pannenkoek|poffer|waffle|wafel|crepe/],
     ['crumble', /crumble|pie\b|quiche|tart\b|taart\b|cobbler|ovenschotel|gratin|lasagn|casserole/], ['cake', /cake|cupcake|brownie|cookie|koek|muffin|dessert|pudding|cheesecake|gebak/],
-    ['bread', /bread|brood|scone|\bbuns?\b|bol\b|focaccia|toast|sandwich|pizza|naan|roti|chapati/], ['pasta', /pasta|spaghetti|macaroni|penne|tagliatelle|noodle|noedel|mie\b|ravioli|gnocchi|carbonara|bolognese/],
+    ['bread', /bread|brood|scone|\bbuns?\b|bol\b|focaccia|toast|sandwich|pizza|naan|roti|chapati/], ['pasta', /pasta|spaghetti|macaroni|penne|tagliatelle|noodle|noedel|pad thai|mac and cheese|mie\b|ravioli|gnocchi|carbonara|bolognese/],
     ['salad', /salad|salade|slaw|bowl/], ['stew', /stew|stoof|curry|chili|goulash|hachee|tagine|ragout|rendang|sadza|relish/], ['rice', /rice|rijst|risotto|paella|nasi|pilaf|biryani|jollof/],
     ['fish', /fish|\bvis|salmon|zalm|cod\b|kabeljauw|tuna|tonijn|prawn|garnal|bream|trout|mackerel|makreel/], ['roast', /roast|chicken|\bkip|turkey|kalkoen|duck|eend/]
   ];
+  const BY_CAT = { Ideas: 'book', Drink: 'juice', Bread: 'bread', Breakfast: 'pancakes', Soup: 'soup', Sauce: 'soup', Salad: 'salad', Side: 'salad', Snack: 'salad', Dessert: 'cake' };
   const cache = new Map();
   function look(r) {
-    const title = (r.title || '').toLowerCase(), more = (r.ingredients || []).map(i => (i.en || '') + ' ' + (i.nl || '')).join(' ').toLowerCase(), key = title + '|' + more;
+    const title = (r.title || '').toLowerCase(), more = (r.ingredients || []).map(i => (i.en || '') + ' ' + (i.nl || '')).join(' ').toLowerCase(), key = title + '|' + r.category + '|' + more;
     if (!cache.has(key)) {
-      const kind = (RULES.find(x => x[1].test(title)) || RULES.slice(5).find(x => x[1].test(more)) || ['stew'])[0];
+      const kind = r.category === 'Ideas' ? 'book' : (RULES.find(x => x[1].test(title)) || [BY_CAT[r.category]])[0] || (RULES.slice(6).find(x => x[1].test(more)) || ['stew'])[0];
       const [bg, body] = DISH[kind](rng(title || 'recipe'), title);
       if (cache.size > 400) cache.clear();
       cache.set(key, { bg: BG[bg], dark: bg === 'plum' || bg === 'teal' || bg === 'tomato', svg: `<svg aria-hidden="true" viewBox="0 0 200 200"><path d="M-600-600h1400v1400h-1400z" fill="${BG[bg]}"/>${body}</svg>` });

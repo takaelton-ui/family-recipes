@@ -3,6 +3,7 @@
 A private recipe app for two people. Static files on GitHub Pages, data in Supabase, OneNote import through Microsoft Graph (read only).
 
 - `parse.js` reads recipe text in English or Dutch and suggests ingredient names in the other language
+- `ingredients.js` is the master ingredient list, English and Dutch, by supermarket group
 - `store.js` talks to Supabase and OneNote; without settings in `config.js` the app runs as a demo
 - `web.js` reads recipe websites (ingredients, steps, step photos, YouTube video)
 - `supabase/functions/fetch-page` fetches a website for a signed-in member
@@ -12,7 +13,7 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 
 ## Setup
 
-1. Run `supabase/001_recipes.sql` in a new Supabase project.
+1. Run `supabase/001_recipes.sql` and then `supabase/002_organize.sql` in a new Supabase project.
    Deploy the `fetch-page` function with JWT verification on.
 2. In Supabase, turn off new sign-ups and add one user per person (Authentication > Users).
 3. Add each user to `public.members` with a name and colour. Only listed people can see anything.

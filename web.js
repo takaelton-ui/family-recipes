@@ -60,7 +60,7 @@
     const vid = list(r.video).flatMap(v => typeof v === 'string' ? [v] : v ? [v.embedUrl, v.contentUrl, v.url] : []).concat([...doc.querySelectorAll('iframe')].map(f => f.getAttribute('src') || f.getAttribute('data-src'))).map(youtube).find(Boolean);
     const y = list(r.recipeYield).map(x => String(x).match(/\d+/)).find(Boolean);
     return {
-      title: plain(r.name).replace(/\n/g, ' ').slice(0, 200) || 'Untitled recipe', servings: y ? Math.min(99, Math.max(1, +y[0])) : 4,
+      title: plain(r.name).replace(/\n/g, ' ').slice(0, 200) || 'Untitled recipe', servings: y ? Math.min(99, Math.max(1, +y[0])) : null,
       minutes: mins(r.totalTime) || mins(r.prepTime) + mins(r.cookTime) || null,
       ingredients: lines.map(l => T.ingredient(l, lang)), steps, image: cover, video_url: vid ? 'https://youtu.be/' + vid.id : ''
     };

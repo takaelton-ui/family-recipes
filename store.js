@@ -14,7 +14,7 @@
       return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('This picture could not be saved.')), 'image/jpeg', 0.82));
     } finally { URL.revokeObjectURL(url); }
   }
-  const FIELDS = ['title', 'owner_id', 'servings', 'minutes', 'ingredients', 'steps', 'notes', 'source', 'source_url', 'video_url', 'onenote_id', 'photo_path'];
+  const FIELDS = ['title', 'owner_id', 'category', 'cuisine', 'tags', 'servings', 'minutes', 'ingredients', 'steps', 'notes', 'source', 'source_url', 'video_url', 'onenote_id', 'photo_path'];
   const pick = r => Object.fromEntries(FIELDS.filter(k => k in r).map(k => [k, r[k]]));
 
   function demo() {
@@ -22,13 +22,14 @@
     const who = cfg.demoNames || ['You', 'Partner']; // real names live in the database, not in this public code
     const members = [{ user_id: 'a', name: who[0], color: '#1F4FA3', sort: 1 }, { user_id: 'b', name: who[1], color: '#8A2F6B', sort: 2 }];
     let n = 0;
-    const mk = (title, owner_id, servings, minutes, ingredients, steps) => ({ id: 'd' + ++n, title, owner_id, servings, minutes, ingredients, steps: steps.map(x => typeof x === 'string' ? { text: x } : x), notes: '', source: 'typed', source_url: '', video_url: '', onenote_id: null, photo_path: null });
+    const mk = (title, owner_id, servings, minutes, ingredients, steps) => ({ id: 'd' + ++n, title, owner_id, servings, minutes, ingredients, steps: steps.map(x => typeof x === 'string' ? { text: x } : x), notes: '', category: '', cuisine: '', tags: [], source: 'typed', source_url: '', video_url: '', onenote_id: null, photo_path: null });
     const recipes = [
       mk('Lemon roast chicken', 'a', 4, 80, [ing('1.5', 'kg', 'Whole chicken', 'Hele kip'), ing('800', 'g', 'Potatoes', 'Aardappelen'), ing('2', '', 'Lemons', 'Citroenen'), ing('4', '', 'Garlic cloves', 'Teentjes knoflook', 'crushed'), ing('2', 'tsp', 'Dried thyme', 'Gedroogde tijm'), ing('3', 'tbsp', 'Olive oil', 'Olijfolie')], [{ text: 'Heat the oven to 200 °C. Quarter the potatoes.', photo: 'demo-potatoes' }, { text: 'Rub the chicken with oil, salt, thyme and garlic. Put half a lemon inside.', photo: 'demo-season' }, { text: 'Roast on top of the potatoes for about 70 minutes, until the thickest part reaches 75 °C.', photo: 'demo-oven' }, 'Rest for 10 minutes. Squeeze over the other lemon.']),
       mk('Red lentil soup', 'b', 4, 35, [ing('250', 'g', 'Red lentils', 'Rode linzen'), ing('2', '', 'Carrots', 'Wortels', 'diced'), ing('1', '', 'Onion', 'Ui'), ing('2', 'tsp', 'Ground cumin', 'Gemalen komijn'), ing('1', 'l', 'Vegetable stock', 'Groentebouillon')], ['Soften the onion and carrots in a little oil.', 'Add the cumin, lentils and stock. Simmer for 20 minutes.', 'Blend until smooth.']),
       mk('Boerenkool stamppot', 'a', 4, 45, [ing('1.2', 'kg', 'Floury potatoes', 'Kruimige aardappelen'), ing('500', 'g', 'Curly kale', 'Boerenkool'), ing('1', '', 'Smoked sausage', 'Rookworst'), ing('100', 'ml', 'Milk', 'Melk'), ing('1', 'tbsp', 'Mustard', 'Mosterd')], ['Boil the potatoes and kale together for 20 minutes.', 'Warm the sausage as the pack says.', 'Mash with the milk and mustard.']),
       mk('Apple crumble', null, 6, 50, [ing('1', 'kg', 'Apples', 'Appels'), ing('150', 'g', 'Flour', 'Bloem'), ing('100', 'g', 'Butter', 'Boter'), ing('80', 'g', 'Sugar', 'Suiker'), ing('1', 'tsp', 'Cinnamon', 'Kaneel')], ['Slice the apples into a dish and add the cinnamon.', 'Rub the flour, butter and sugar into crumbs and scatter on top.', 'Bake at 180 °C for 35 minutes.'])
     ];
+    [['Main', 'British', ['Oven', 'Chicken']], ['Soup', '', ['Vegetarian', 'Stovetop']], ['Main', 'Dutch', ['Stovetop']], ['Dessert', 'British', ['Oven', 'Vegetarian']]].forEach(([category, cuisine, tags], i) => Object.assign(recipes[i], { category, cuisine, tags }));
     let ratings = [['d1', 'a', 5], ['d1', 'b', 4], ['d2', 'b', 5], ['d3', 'a', 4], ['d4', 'a', 4], ['d4', 'b', 5]].map(([recipe_id, user_id, stars]) => ({ recipe_id, user_id, stars }));
     const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
     return {
@@ -40,7 +41,7 @@
       },
       remove: async id => { recipes.splice(recipes.findIndex(x => x.id === id), 1); },
       rate: async (id, stars) => { ratings = ratings.filter(x => !(x.recipe_id === id && x.user_id === 'a')); if (stars) ratings.push({ recipe_id: id, user_id: 'a', stars }); },
-      learn: async xs => { for (const x of xs) { const o = names.find(y => y.en === x.en); if (o) o.nl = x.nl; else names.push(x); } },
+      learn: async xs => { for (const x of xs) { const o = names.find(y => y.en === x.en); if (o) Object.assign(o, x); else names.push({ grp: '', same_as: '', ...x }); } },
       addPhoto: async f => { const p = 'p' + ++n; photos.set(p, URL.createObjectURL(await shrink(f))); return p; },
       dropPhoto: async () => {}, photoUrls: async ps => Object.fromEntries(ps.map(p => [p, photos.get(p) || window.DishArt.scene(p.slice(5))]))
     };
@@ -48,7 +49,7 @@
 
   function cloud() {
     const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
-    const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+    const ok = ({ data, error }) => { if (error) throw new Error(/schema cache|column .* does not exist|null value in column "servings"/i.test(error.message) ? 'The database needs the update from Claude first (step 1 in the chat).' : error.message); return data; };
     async function all(table, order) { // Supabase returns at most 1000 rows per request
       const out = [];
       for (let i = 0; ; i += 1000) {

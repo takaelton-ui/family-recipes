@@ -23,10 +23,10 @@ oats|havermout;rolled oats|havermout;oil|olie;okra|okra;olive oil|olijfolie;oliv
 paprika|paprikapoeder;paprika powder|paprikapoeder;smoked paprika|gerookt paprikapoeder;parmesan|parmezaanse kaas;parmesan cheese|parmezaanse kaas;parsley|peterselie;parsnip|pastinaak;pasta|pasta;peach|perzik;peaches|perziken;peanut butter|pindakaas;peanuts|pinda's;pear|peer;pears|peren;peas|doperwten;frozen peas|diepvrieserwten;split peas|spliterwten;pecans|pecannoten;pepper|peper;peppercorns|peperkorrels;pesto|pesto;pickles|augurken;pineapple|ananas;pine nuts|pijnboompitten;pizza dough|pizzadeeg;plantain|bakbanaan;plums|pruimen;pomegranate|granaatappel;pork|varkensvlees;pork belly|buikspek;pork chops|varkenskarbonades;pork ribs|spareribs;pork tenderloin|varkenshaas;minced pork|varkensgehakt;potato|aardappel;potatoes|aardappelen;floury potatoes|kruimige aardappelen;waxy potatoes|vastkokende aardappelen;potato starch|aardappelzetmeel;prawns|garnalen;shrimp|garnalen;puff pastry|bladerdeeg;shortcrust pastry|kruimeldeeg;filo pastry|filodeeg;pumpkin|pompoen;pumpkin seeds|pompoenpitten;
 quinoa|quinoa;quark|kwark;
 radish|radijs;radishes|radijsjes;raisins|rozijnen;raspberries|frambozen;red wine|rode wijn;red wine vinegar|rode wijnazijn;rhubarb|rabarber;rice|rijst;risotto rice|risottorijst;rice noodles|rijstnoedels;rice vinegar|rijstazijn;ricotta|ricotta;rocket|rucola;arugula|rucola;rosemary|rozemarijn;rum|rum;rye flour|roggemeel;
-saffron|saffraan;sage|salie;salmon|zalm;smoked salmon|gerookte zalm;salt|zout;sea salt|zeezout;sardines|sardines;sauerkraut|zuurkool;sausage|worst;sausages|worstjes;smoked sausage|rookworst;sesame oil|sesamolie;sesame seeds|sesamzaad;shallot|sjalot;shallots|sjalotten;soy sauce|sojasaus;sweet soy sauce|ketjap manis;spaghetti|spaghetti;spinach|spinazie;star anise|steranijs;steak|biefstuk;stewing beef|stoofvlees;braising steak|sudderlappen;stock|bouillon;stock cube|bouillonblokje;stock cubes|bouillonblokjes;strawberries|aardbeien;sugar|suiker;caster sugar|fijne suiker;granulated sugar|kristalsuiker;vanilla sugar|vanillesuiker;sultanas|rozijnen;sunflower oil|zonnebloemolie;sunflower seeds|zonnebloempitten;swede|koolraap;sweet potato|zoete aardappel;sweet potatoes|zoete aardappelen;swiss chard|snijbiet;sweet chilli sauce|zoete chilisaus;
+saffron|saffraan;sage|salie;salt and pepper|zout en peper;salt and freshly ground black pepper|zout en versgemalen zwarte peper;salmon|zalm;smoked salmon|gerookte zalm;salt|zout;sea salt|zeezout;sardines|sardines;sauerkraut|zuurkool;sausage|worst;sausages|worstjes;smoked sausage|rookworst;sesame oil|sesamolie;sesame seeds|sesamzaad;shallot|sjalot;shallots|sjalotten;soy sauce|sojasaus;sweet soy sauce|ketjap manis;spaghetti|spaghetti;spinach|spinazie;star anise|steranijs;steak|biefstuk;stewing beef|stoofvlees;braising steak|sudderlappen;stock|bouillon;stock cube|bouillonblokje;stock cubes|bouillonblokjes;strawberries|aardbeien;sugar|suiker;caster sugar|fijne suiker;granulated sugar|kristalsuiker;vanilla sugar|vanillesuiker;sultanas|rozijnen;sunflower oil|zonnebloemolie;sunflower seeds|zonnebloempitten;swede|koolraap;sweet potato|zoete aardappel;sweet potatoes|zoete aardappelen;swiss chard|snijbiet;sweet chilli sauce|zoete chilisaus;
 tarragon|dragon;tea|thee;thyme|tijm;dried thyme|gedroogde tijm;fresh thyme|verse tijm;tofu|tofu;tomato|tomaat;tomatoes|tomaten;tinned tomatoes|tomaten in blik;canned tomatoes|tomaten in blik;chopped tomatoes|tomatenblokjes;sun-dried tomatoes|zongedroogde tomaten;tomato paste|tomatenpuree;tomato puree|tomatenpuree;passata|gezeefde tomaten;tortilla wraps|tortillawraps;wraps|wraps;tuna|tonijn;turkey|kalkoen;turmeric|kurkuma;turnip|raap;turnips|rapen;
 vanilla|vanille;vanilla extract|vanille-extract;vanilla pod|vanillestokje;veal|kalfsvlees;vegetable oil|plantaardige olie;vegetable stock|groentebouillon;vegetable stock cube|groentebouillonblokje;vegetables|groenten;vermicelli|vermicelli;vinegar|azijn;white vinegar|witte azijn;apple cider vinegar|appelazijn;white wine vinegar|witte wijnazijn;
-walnuts|walnoten;water|water;boiling water|kokend water;warm water|warm water;watermelon|watermeloen;white beans|witte bonen;white pepper|witte peper;white wine|witte wijn;white fish|witvis;whitefish|witvis;worcestershire sauce|worcestersaus;
+walnuts|walnoten;water|water;boiling water|kokend water;warm water|warm water;lukewarm water|lauw water;warm milk|warme melk;watermelon|watermeloen;white beans|witte bonen;white pepper|witte peper;white wine|witte wijn;white fish|witvis;whitefish|witvis;worcestershire sauce|worcestersaus;
 yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist;yoghurt|yoghurt;yogurt|yoghurt;yam|yam;mixed spice|speculaaskruiden;herbs|kruiden;mixed herbs|gemengde kruiden;italian herbs|italiaanse kruiden;stir-fry vegetables|roerbakgroenten;soup vegetables|soepgroenten;sambal|sambal;chutney|chutney`;
 
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -81,12 +81,12 @@ yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist
   const N1 = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:[.,]\\d+)?\\s?[½¼¾⅓⅔⅛⅜⅝⅞]?|[½¼¾⅓⅔⅛⅜⅝⅞])';
   const AMT = N1 + '(?:\\s?(?:-|–|to|tot|à)\\s?' + N1 + ')?';
   const UNIT = [
-    ['kg', 'kg|kilo|kilos|kilogram|kilograms'], ['g', 'g|gr|gram|grams|grammes'], ['mg', 'mg'],
+    ['kg', 'kg|kilo|kilos|kilogram|kilograms'], ['g', 'g|gr|gram|grams|grammes|gms?'], ['mg', 'mg'],
     ['ml', 'ml|millilitres?|milliliters?|milliliter'], ['cl', 'cl'], ['dl', 'dl|deciliter'], ['l', 'l|liter|liters|litre|litres'],
     ['tbsp', 'tbsps?|tbs|tablespoons?|eetlepels?|el'], ['tsp', 'tsps?|teaspoons?|theelepels?|tl'],
-    ['cup', 'cups?|kopjes?|kop'], ['pinch', 'pinch|pinches|snufjes?|snuf'], ['can', 'cans?|tins?|blikjes?|blik|blikken'],
-    ['jar', 'jars?|potjes?|pot'], ['bunch', 'bunch|bunches|bosjes?|bos'], ['pack', 'packs?|packets?|pakjes?|pak|pakken|zakjes?|zak|sachets?'],
-    ['slice', 'slices?|plakjes?|plakken|sneetjes?|sneden'], ['handful', 'handfuls?|handjes?|handvol'], ['oz', 'oz|ounces?'], ['lb', 'lbs?|pounds?'],
+    ['cup', 'cups?|c|kopjes?|kop'], ['pinch', 'pinch|pinches|snufjes?|snuf'], ['can', 'cans?|tins?|blikjes?|blik|blikken'],
+    ['jar', 'jars?|potjes?|pot'], ['bunch', 'bunch|bunches|bosjes?|bos'], ['pack', 'packs?|packets?|packages?|pkgs?|pkt|pakjes?|pak|pakken|zakjes?|zak|sachets?'],
+    ['sprig', 'sprigs?|takjes?|takken'], ['slice', 'slices?|plakjes?|plakken|sneetjes?|sneden'], ['handful', 'handfuls?|handjes?|handvol'], ['oz', 'oz|ounces?'], ['lb', 'lbs?|pounds?'],
     ['piece', 'pieces?|stuks?|st']
   ];
   const UNITS = UNIT.map(([u, p]) => [u, new RegExp('^(?:' + p + ')$', 'i')]);
@@ -119,17 +119,22 @@ yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist
     return parts.map(n => show(n * factor, u)).join('–');
   }
 
-  const clean = s => s.replace(/\u00a0/g, ' ').replace(/^[\s•·▪◦●○*□☐☑✓–—-]+(?=\S)/, '').replace(/\s+/g, ' ').trim();
+  const clean = s => s.replace(/\u00a0/g, ' ').replace(/[▢✔️👉]/gu, ' ').replace(/^[\s•·▪◦●○*□☐☑✓–—-]+(?=\S)/, '').replace(/\s+/g, ' ').trim();
 
   function ingredient(line, lang) {
-    let s = clean(line), amount = '', u = '', name = s, m;
+    let s = clean(line).replace(/^\*+\s*/, '').replace(/\[(.*?)\]/g, '($1)').replace(/(\d)\s*&\s*(?=\d\/|[½¼¾])/g, '$1 ').replace(/^(?:about|approx\.?|circa|ca\.)\s+(?=\d)/i, ''), amount = '', u = '', pre = '', name = s, m;
+    if ((m = s.match(/^(?:an? |een )?(sprinkle|drizzle|dash|splash|knob|little bit|touch|scheutje|klontje|beetje)\s+(?:of |van )?(.+)$/i))) { pre = m[1].toLowerCase(); s = name = m[2]; }
     if ((m = s.match(START)) && m[3]) { amount = m[1].trim(); u = unit(m[2]); name = m[3]; }
     else if ((m = s.match(BAREUNIT))) { u = unit(m[1]); amount = '1'; name = m[2]; }
     else if ((m = s.match(END))) { name = m[1]; amount = m[2].trim(); u = unit(m[3]); }
     name = name.replace(/^(?:of|van)\s+/i, '');
+    if ((m = name.match(/^\(([^)]*)\)\s*(?:of\s+)?(\S.*)$/))) { pre = [pre, m[1]].filter(Boolean).join(', '); name = m[2]; } // "2 cups (320 g) flour"
     let note = '';
     if ((m = name.match(/^([^,(]+?)\s*(?:,\s*(.+)|\((.+?)\)\s*(.*))$/))) { note = [m[2] || m[3], m[4]].filter(Boolean).join(' '); name = m[1]; }
-    name = name.replace(/[.;:]+$/, '').trim();
+    // "Chives finely sliced", "salt to taste": the last words say how, not what
+    if ((m = name.match(/^(\S.*?)\s+((?:(?:finely|thinly|roughly|coarsely|lightly|freshly|fijn|grof)\s+)?(?:chopped|sliced|diced|minced|grated|shredded|crushed|halved|quartered|mashed|melted|softened|divided|separated|peeled|beaten|cubed|fijngesneden|fijngehakt|gehakt|geraspt|gesnipperd|gesneden|geperst)|to taste|to top|to glaze|to serve|for serving|for cooking|for topping|naar smaak|optional|optioneel)$/i))) { name = m[1]; note = [m[2].toLowerCase(), note].filter(Boolean).join(', '); }
+    note = [pre, note.replace(/[;.]+$/, '').replace(/^([^(]*)\)$/, '$1').replace(/\(([^)]*)$/, '($1)').replace(/\s+,/g, ',').trim()].filter(Boolean).join(', ');
+    name = name.replace(/[.;:*]+$/, '').trim();
     // "2 cloves garlic" and "2 teentjes knoflook" keep the counting word.
     if ((m = name.match(/^(?:cloves?)(?: of)? (garlic)$/i))) name = 'garlic cloves';
     let en = '', nl = '';
@@ -137,6 +142,8 @@ yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist
     if (lang === 'nl' ? b : !a && b) { nl = cap(name); en = b; }
     else if (a) { en = cap(name); nl = a; }
     else if (lang === 'nl') nl = cap(name); else en = cap(name);
+    const P = root.Pantry && (!en || !nl) && root.Pantry.find(name); // fall back on the master list
+    if (P) { en = en || P.en; nl = nl || P.nl; }
     return { amount, unit: u, en, nl, note };
   }
   const known = l => { const i = ingredient(l, 'en'); return !!(i.en && i.nl); };
@@ -159,7 +166,7 @@ yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist
   function recipe(text, title) {
     const lines = text.replace(/\r/g, '').split('\n').map(l => l.replace(/\u00a0/g, ' ').trim()).filter(l => /[^\s•·▪◦●○*□☐–—-]/.test(l));
     const lang = language(text);
-    const r = { title: (title || '').trim(), servings: 4, minutes: null, ingredients: [], steps: [], notes: '', source_url: '', video_url: '', image: -1, lang };
+    const r = { title: (title || '').trim(), servings: null, minutes: null, ingredients: [], steps: [], notes: '', source_url: '', video_url: '', image: -1, lang };
     const notes = [];
     const hasI = lines.some(l => H_ING.test(clean(l)) && clean(l).length < 45);
     const hasM = lines.some(l => H_MET.test(clean(l)) && clean(l).length < 45);

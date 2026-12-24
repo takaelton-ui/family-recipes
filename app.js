@@ -1,12 +1,14 @@
 (function () {
   'use strict';
-  const T = window.RecipeText, S = window.Store, ON = window.OneNote, Art = window.DishArt, Web = window.RecipeWeb;
+  const T = window.RecipeText, S = window.Store, ON = window.OneNote, Art = window.DishArt, Web = window.RecipeWeb, P = window.Pantry;
+  const CATS = ['Breakfast', 'Main', 'Side', 'Soup', 'Salad', 'Sauce', 'Bread', 'Snack', 'Dessert', 'Drink', 'Ideas'];
+  const noFilter = () => ({ cat: '', cuisine: '', tag: '', max: 0, min: 0, extra: '', has: [], not: [] });
   const root = document.getElementById('app'), toastBox = document.getElementById('toast');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
 
   const db = { members: [], recipes: [], ratings: [], names: [], photos: {} };
-  const ui = { owner: 'all', q: '', quick: false, sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
+  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'used', iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
   let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
 
   // ---------- helpers ----------
@@ -22,7 +24,7 @@
   const ICON = {
     back: 'M20 12H4M11 5l-7 7 7 7', edit: 'M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.500 16.500L21 21', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
     book: 'M4 5c3-1.500 6-1 8 1 2-2 5-2.500 8-1v14c-3-1.500-6-1-8 1-2-2-5-2.500-8-1zM12 6v14', person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c1-5 4-7 8-7s7 2 8 7', check: 'M5 12.500l4.500 4.500L19 7', down: 'M6 9l6 6 6-6',
-    close: 'M6 6l12 12M18 6L6 18', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2', play: 'M7 4.500v15l12-7.500z', note: 'M6 3h13v18H6zM3 7h5M3 12h5M3 17h5M11 8h5M11 12h5', paste: 'M8 4h8v4H8zM8 6H5v15h14V6h-3M9 13h6M9 17h4', globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21M12 3c-3 3-3.500 6-3.500 9S9 18 12 21', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3', photo: 'M3 8h4l2-3h6l2 3h4v11H3zM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7'
+    close: 'M6 6l12 12M18 6L6 18', filter: 'M4 7h16M7 12h10M10 17h4', jar: 'M7 3h10v4H7zM6 7h12v14H6zM6 12h12v5H6', box: 'M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2', play: 'M7 4.500v15l12-7.500z', note: 'M6 3h13v18H6zM3 7h5M3 12h5M3 17h5M11 8h5M11 12h5', paste: 'M8 4h8v4H8zM8 6H5v15h14V6h-3M9 13h6M9 17h4', globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21M12 3c-3 3-3.500 6-3.500 9S9 18 12 21', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3', photo: 'M3 8h4l2-3h6l2 3h4v11H3zM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7'
   };
   const icon = k => `<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg>`;
   // One letter, or two when both names start the same, such as El and Ed.
@@ -43,15 +45,44 @@
     });
   }
 
-  const picture = r => r.photo_path && db.photos[r.photo_path] ? `<img alt="" src="${esc(db.photos[r.photo_path])}">` : Art.look(r).svg;
+  const picture = r => r.photo_path && db.photos[r.photo_path] ? `<img alt="" loading="lazy" src="${esc(db.photos[r.photo_path])}">` : Art.look(r).svg;
 
+  // ---------- which recipes use which master ingredient ----------
+  let uses = null;
+  function usage() {
+    if (!uses) { uses = { by: new Map(), of: new Map() };
+      for (const r of db.recipes) { const set = new Map(); for (const i of r.ingredients) if (!i.head) for (const m of P.matches(i)) set.set(m.en.toLowerCase(), m);
+        uses.of.set(r.id, set); for (const [k, m] of set) { if (!uses.by.has(k)) uses.by.set(k, { item: m, ids: [] }); uses.by.get(k).ids.push(r.id); } } }
+    return uses;
+  }
+  const count = (get, list) => { const m = new Map(); for (const r of list || db.recipes) for (const v of [].concat(get(r))) if (v) m.set(v, (m.get(v) || 0) + 1); return m; };
+  const active = f => [f.cat, f.cuisine, f.tag, f.max, f.min, f.extra].filter(Boolean).length + f.has.length + f.not.length;
+  const EXTRA = { photo: ['Has a photo', r => !!r.photo_path], video: ['Has a video', r => !!r.video_url], steps: ['Has written steps', r => r.steps.length > 0], todo: ['Still to complete', r => !r.ingredients.length || !r.steps.length], unrated: ['Not rated yet', r => !score(r.id)] };
+  function passes(r, f) {
+    const has = usage().of.get(r.id);
+    return (!f.cat || r.category === f.cat) && (!f.cuisine || r.cuisine === f.cuisine) && (!f.tag || r.tags.includes(f.tag)) && (!f.max || (r.minutes && r.minutes <= f.max)) && (!f.min || score(r.id) >= f.min) &&
+      (!f.extra || EXTRA[f.extra][1](r)) && f.has.every(k => has.has(k)) && !f.not.some(k => has.has(k));
+  }
+  // Short words must start a word ("ui" is not "fruit"); longer ones also match other forms ("banaan" finds "bananen").
+  function hits(hay, w) {
+    if (w.length < 4) return (' ' + hay).includes(' ' + w);
+    if (hay.includes(w)) return true;
+    const stem = w.replace(/(?:en|es|s|e)$/, '').replace(/([aeou])\1/g, '$1'); return stem.length > 3 && hay.includes(stem);
+  }
+  function found(f) {
+    const q = T.norm(ui.q).split(' ').filter(Boolean);
+    return db.recipes.filter(r => (ui.owner === 'all' || (ui.owner === 'both' ? !r.owner_id : r.owner_id === ui.owner)) && passes(r, f || ui.f)).filter(r => {
+      if (!q.length) return true;
+      const hay = T.norm([r.title, r.category, r.cuisine, r.tags.join(' '), ownerName(r), r.notes, ...r.ingredients.map(i => (i.en || i.head || '') + ' ' + (i.nl || '')), ...[...usage().of.get(r.id).values()].map(m => m.en + ' ' + m.nl)].join(' ')); return q.every(w => hits(hay, w)); });
+  }
   const photosOf = r => [r.photo_path, ...r.steps.map(s => s.photo)].filter(Boolean);
   const drop = ps => ps.forEach(p => S.dropPhoto(p).catch(console.error));
   async function reload() {
     const d = await S.load();
     Object.assign(db, d);
     for (const r of db.recipes) r.steps = r.steps.map(x => typeof x === 'string' ? { text: x } : x);
-    T.learn(db.names.map(n => [n.en, n.nl]));
+    for (const r of db.recipes) { r.tags = r.tags || []; r.category = r.category || ''; r.cuisine = r.cuisine || ''; }
+    T.learn(db.names.map(n => [n.en, n.nl])); P.build(db.names); uses = null;
     try { db.photos = await S.photoUrls(db.recipes.flatMap(photosOf)); } catch (e) { console.error(e); }
   }
 
@@ -71,7 +102,7 @@
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
   const bar = (title, extra) => `<header class="bar"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><h1>${esc(title)}</h1>${extra || ''}</header>`;
-  const tabs = on => `<nav class="tabs" aria-label="Main"><div><button data-do="home" ${on === 'home' ? 'aria-current="page"' : ''}>${icon('book')}Recipes</button><button class="fab" data-do="add">${icon('plus')}Add</button><button data-do="settings" ${on === 'settings' ? 'aria-current="page"' : ''}>${icon('person')}You</button></div></nav>`;
+  const tabs = on => { const t = (k, i, l) => `<button data-do="${k}" ${on === k ? 'aria-current="page"' : ''}>${icon(i)}${l}</button>`; return `<nav class="tabs" aria-label="Main"><div>${t('home', 'book', 'Recipes')}${t('pantry', 'jar', 'Ingredients')}<button class="fab" data-do="add">${icon('plus')}Add</button>${t('settings', 'person', 'You')}</div></nav>`; };
   const cover = { title: 'Lemon roast chicken', ingredients: [] };
   const door = inner => `<main class="login"><div class="hero" style="--dish:${Art.look(cover).bg}">${Art.look(cover).svg}</div><div class="sheet"><div class="wrap">${inner}</div></div></main>`;
   const ingList = (r, k) => `<ul class="ing">${r.ingredients.map((i, n) => i.head ? `<li class="head">${esc(i.head)}</li>` : `<li><button data-do="tick" data-n="${n}" aria-pressed="${!!(ui.ticks[r.id] && ui.ticks[r.id].has(n))}"><span class="tick">${icon('check')}</span><span><b>${esc(i.en || i.nl)}</b>${i.note ? ' <em>' + esc(i.note) + '</em>' : ''}${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : ''}</span><span class="amt">${esc([T.scale(i.amount, k, i.unit), i.unit].filter(Boolean).join(' '))}</span></button></li>`).join('')}</ul>`;
@@ -82,7 +113,9 @@
     return `<div class="video" style="--dish:${Art.look(r).bg}">${Art.look(r).svg}<button data-do="play" data-v="${v.id}" data-t="${v.start}"><span>${icon('play')}</span>Play video</button></div>`;
   }
   const shot = s => s.photo && db.photos[s.photo] ? `<img alt="Photo of this step" loading="lazy" src="${esc(db.photos[s.photo])}">` : '';
-  const factor = r => (ui.serves[r.id] || r.servings) / r.servings;
+  const factor = r => (ui.serves[r.id] || r.servings || 1) / (r.servings || 1);
+  const portions = r => { const n = ui.serves[r.id] || r.servings || 1; return r.servings ? 'Serves ' + n : n + ' ×'; };
+  const linked = t => esc(t).replace(/https?:\/\/[^\s<]+[^\s<.,)]/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)}</a>`);
   // "20 minutes", "1 hour", "1,5 uur" inside a step
   function stepMinutes(s) {
     const h = s.match(/(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?|uur)\b/i), m = s.match(/(\d+)(?:\s*(?:-|–|to|tot)\s*\d+)?\s*(?:minutes?|minuten|mins?)\b/i);
@@ -108,22 +141,43 @@
     stranger: () => door('<h1>No access yet</h1><p>You are signed in, but this account is not in the family list.</p><button class="btn second" data-do="signout">Sign out</button>'),
 
     home: () => `<div><div class="shelf"><div class="wrap"><h1>Our recipes</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}
-      <label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Search in English or Dutch" value="${esc(ui.q)}"></label></div></div>
-      <main class="wrap"><div class="chips" role="group" aria-label="Filter recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}<button data-do="quick" aria-pressed="${ui.quick}">Up to 45 min</button></div>
-      <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort"><option value="name">name</option><option value="rating">rating</option><option value="time">time</option></select></label></div>
+      <div class="find"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Dish, ingredient, tag…" value="${esc(ui.q)}"></label><button class="icon sift" data-do="filters" aria-label="Filters">${icon('filter')}<i id="fn" hidden></i></button></div></div></div>
+      <main class="wrap"><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
+      <div id="cats" class="cats" role="group" aria-label="Category"></div><div id="pills" class="pills"></div>
+      <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort"><option value="name">name</option><option value="rating">rating</option><option value="time">time</option><option value="new">newest</option></select></label></div>
       <div id="list" class="list"></div></main>${tabs('home')}</div>`,
+
+    pantry: () => `<div>${bar('Ingredients', '<button class="link" data-do="newitem">Add new</button>')}<main class="page wide"><label class="search">${icon('search')}<input id="iq" type="search" aria-label="Search ingredients" placeholder="English or Dutch" value="${esc(ui.iq)}"></label>
+      <div class="seg" role="group" aria-label="Which ingredients"><button data-do="shelf" data-k="used" aria-pressed="${ui.shelf === 'used'}">In our recipes</button><button data-do="shelf" data-k="all" aria-pressed="${ui.shelf === 'all'}">Whole list</button></div><div id="items"></div></main>${tabs('pantry')}</div>`,
+
+    item: ({ k }) => {
+      const u = usage().by.get(k), m = (u && u.item) || P.all().find(x => x.en.toLowerCase() === k) || { en: '', nl: '', group: 'Other' }, rs = (u ? u.ids : []).map(id => db.recipes.find(r => r.id === id)).filter(Boolean);
+      const others = P.all().filter(x => x.en !== m.en).map(x => x.en).sort((a, b) => a.localeCompare(b));
+      return bar(m.en || 'New ingredient') + `<main class="page wide"><form data-form="item" data-k="${esc(k)}">${m.en ? '' : '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
+        ${m.en ? `<details class="more"><summary>This is the same as another ingredient<span class="chev">${icon('down')}</span></summary><label>Merge into<select name="same"><option value="">Do not merge</option>${others.map(o => `<option>${esc(o)}</option>`).join('')}</select></label></details>` : ''}<button class="btn second">Save ingredient</button></form>
+        ${m.en ? `<div class="row"><h2>${rs.length ? 'Used in ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
+    },
+
+    import: () => {
+      const k = ui.pack, n = k ? k.picked.size : 0;
+      return bar('Import a recipe file') + `<main class="page">${!k ? `<p>Choose the recipe file that Claude made from your OneNote export.</p><label class="btn file">${icon('box')}Choose the file<input type="file" id="pack" accept=".json,application/json"></label>` : `
+        <fieldset><legend>Whose recipes are these?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#2F6B35']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="packowner" value="${esc(v)}" ${k.owner === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
+        <div><div class="row"><b>${n} of ${k.recipes.length} selected</b><button class="link" data-do="packall">${n ? 'Select none' : 'Select all new'}</button></div><div class="picks">${k.recipes.map((r, i) => `<label><input type="checkbox" data-pack="${i}" ${k.picked.has(i) ? 'checked' : ''}><span>${esc(r.title)}<small>${esc([r.category, r.ingredients.length ? r.ingredients.filter(x => !x.head).length + ' ingredients' : r.video_url ? 'video only' : 'link only'].filter(Boolean).join(', '))}</small></span>${k.have.has(r.onenote_id) ? '<small>Already added</small>' : ''}</label>`).join('')}</div></div>
+        <div class="dock"><button class="btn" data-do="unpack" ${n ? '' : 'disabled'}>${n ? 'Import ' + n + (n === 1 ? ' recipe' : ' recipes') : 'Select a recipe'}</button></div>`}</main>`;
+    },
 
     recipe: ({ id }) => {
       const r = db.recipes.find(x => x.id === id); if (!r) return bar('Recipe') + '<main class="page"><p>This recipe was removed.</p></main>';
-      const n = ui.serves[id] || r.servings, s = score(id);
+      const s = score(id);
       const from = { onenote: 'From OneNote', web: 'From a website', photo: 'From a photo', file: 'From a file' }[r.source];
       return `<main><div class="hero" style="--dish:${Art.look(r).bg}">${picture(r)}<div class="over"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><button class="icon" data-do="edit" aria-label="Edit recipe">${icon('edit')}</button></div></div>
         <div class="sheet"><div class="wrap"><h1>${esc(r.title)}</h1><p class="who">${faces(r)}${r.owner_id ? esc(ownerName(r)) + "'s recipe" : 'Our recipe'}</p>
+        ${r.category || r.cuisine || r.tags.length ? `<div class="tags">${[['cat', r.category], ['cuisine', r.cuisine], ...r.tags.map(t => ['tag', t])].filter(x => x[1]).map(([k, v]) => `<button data-do="jump" data-k="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''}
         <div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
-        <div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>Serves ${n}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
-        ${r.ingredients.length ? ingList(r, factor(r)) : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
+        <div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>${portions(r)}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
+        ${r.ingredients.length ? ingList(r, factor(r)) : safeUrl(r.source_url) ? `<p>Only the link was saved so far.</p>${S.demo ? '' : '<button class="btn" data-do="fill">Get the recipe from the website</button>'}` : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
         <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}` : ''}${r.steps.length ? `<h2>Method</h2><ol class="method">${r.steps.map(x => `<li><span>${esc(x.text)}${shot(x)}</span></li>`).join('')}</ol>` : ''}
-        ${r.notes ? `<h2>Notes</h2><p class="notes">${esc(r.notes)}</p>` : ''}
+        ${r.notes ? `<h2>Notes</h2><p class="notes">${linked(r.notes)}</p>` : ''}
         <h2>What we think</h2><section class="rate">${db.members.map(m => { const v0 = (db.ratings.find(x => x.recipe_id === id && x.user_id === m.user_id) || {}).stars || 0; const mine = m.user_id === S.me;
           return `<div><span class="name">${face(m)}${esc(m.name)}</span><span class="stars" ${mine ? 'role="group" aria-label="Your rating"' : `role="img" aria-label="${v0 ? v0 + ' of 5 stars' : 'Not rated'}"`}>${[1, 2, 3, 4, 5].map(v => mine ? `<button data-do="rate" data-v="${v}" aria-label="${v} star${v > 1 ? 's' : ''}" aria-pressed="${v === v0}">${star(v <= v0)}</button>` : `<i>${star(v <= v0)}</i>`).join('')}</span></div>`; }).join('')}</section>
         ${from || safeUrl(r.source_url) ? `<p class="muted">${from || ''}${from && safeUrl(r.source_url) ? '. ' : ''}${safeUrl(r.source_url) ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer">Open the original page</a>` : ''}</p>` : ''}
@@ -136,7 +190,7 @@
       return `<main class="cook"><header><button class="icon" data-do="back" aria-label="Back to the recipe">${icon('back')}</button><h1>${esc(r.title)}</h1></header>
         <div class="prog" aria-hidden="true">${p.prog}</div><div class="now" aria-live="polite">${p.now}</div>
         ${r.video_url ? `<details><summary>Video<span class="chev">${icon('down')}</span></summary>${videoBox(r)}</details>` : ''}
-        <details><summary>Ingredients for ${ui.serves[id] || r.servings}<span class="chev">${icon('down')}</span></summary>${ingList(r, factor(r))}</details>
+        <details><summary>Ingredients${r.servings ? ' for ' + (ui.serves[id] || r.servings) : ''}<span class="chev">${icon('down')}</span></summary>${ingList(r, factor(r))}</details>
         <div class="nav">${p.nav}</div></main>`;
     },
 
@@ -145,7 +199,7 @@
 
     add: () => {
       const o = (act, k, t, d, c) => `<button class="opt" data-do="${act}" style="--c:${c}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
-      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once', '#FFCB47')}${o('web', 'globe', 'From a website', 'With step photos and video, if the site has them', '#A5C08A')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message', '#8FC3E3')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe', '#FFAD80')}
+      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once', '#FFCB47')}${o('web', 'globe', 'From a website', 'With step photos and video, if the site has them', '#A5C08A')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message', '#8FC3E3')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe', '#FFAD80')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once', '#E9D3A6')}
         <p class="muted">Reading a recipe from a photo or file comes in the next version.</p></main>`;
     },
 
@@ -167,7 +221,9 @@
         ${d.warn ? `<p class="warn">${esc(d.warn)}</p>` : ''}
         <label>Name<input name="title" value="${esc(d.title)}" maxlength="200" required></label>
         <fieldset><legend>Whose recipe is it?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#2F6B35']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="owner" value="${esc(v)}" ${(d.owner_id || '') === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
-        <div class="two"><label>Serves<input name="servings" type="number" inputmode="numeric" min="1" max="99" value="${esc(d.servings)}"></label><label>Minutes<input name="minutes" type="number" inputmode="numeric" min="1" max="6000" value="${esc(d.minutes || '')}"></label></div>
+        <div class="two"><label>Category<select name="category"><option value="">None</option>${[...new Set([...CATS, d.category].filter(Boolean))].map(c => `<option ${c === d.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label><label>Cuisine<input name="cuisine" maxlength="40" list="cuisines" value="${esc(d.cuisine)}"></label></div><datalist id="cuisines">${[...count(r => r.cuisine).keys()].sort().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+        <label>Tags, separated by commas<input name="tags" value="${esc((d.tags || []).join(', '))}" placeholder="Vegetarian, Oven" autocapitalize="words"></label>
+        <div class="two"><label>Serves<input name="servings" type="number" inputmode="numeric" min="1" max="99" value="${esc(d.servings || '')}"></label><label>Minutes<input name="minutes" type="number" inputmode="numeric" min="1" max="6000" value="${esc(d.minutes || '')}"></label></div>
         <h2>Ingredients</h2><div><p class="muted" style="margin-bottom:12px">Dutch names are filled in when known. Tap a line to change it.</p><div id="rows">${d.ingredients.map(rowHtml).join('')}</div></div>
         <div class="two"><button type="button" class="btn second" data-do="row">Add ingredient</button><button type="button" class="btn second" data-do="head">Add heading</button></div>
         <h2>Method</h2><div><p class="muted" style="margin-bottom:6px">Each step can have its own photo.</p><div id="steps">${(shots.clear(), d.steps).map(stepHtml).join('')}</div></div><button type="button" class="btn second" data-do="addstep">Add step</button>
@@ -190,25 +246,105 @@
     ? `<details class="ir" data-row="head" ${open === true ? 'open' : ''}><summary><h3>${esc(i.head || 'New heading')}</h3><span></span><span class="chev">${icon('down')}</span></summary><div class="in"><span hidden></span><span hidden></span><label>Heading<input data-f="head" value="${esc(i.head)}" placeholder="For the sauce"></label><button type="button" class="btn plain" data-do="unrow">Remove heading</button></div></details>`
     : `<details class="ir" data-row="ing" ${open === true || (!i.en && !i.nl) ? 'open' : ''}><summary>${gist(i)}</summary><div class="in"><label>Amount<input data-f="amount" value="${esc(i.amount)}"></label><label>Unit<select data-f="unit">${UNITS.map(u => `<option value="${u}" ${u === (i.unit || '') ? 'selected' : ''}>${u || 'none'}</option>`).join('')}</select></label><label>English name<input data-f="en" value="${esc(i.en)}" autocapitalize="sentences"></label><label>Dutch name<input lang="nl" data-f="nl" value="${esc(i.nl)}" ${i.nl && T.norm(T.toDutch(i.en)) === T.norm(i.nl) ? 'data-auto="1"' : ''}></label><label>Preparation<input data-f="note" value="${esc(i.note)}" placeholder="chopped"></label><button type="button" class="btn plain" data-do="unrow">Remove ingredient</button></div></details>`;
 
-  function render(move) { root.dataset.move = move || ''; root.innerHTML = views[top().v](top()); if (top().v === 'home') { $('#sort').value = ui.sort; list(); } if (top().v === 'edit') checkNames(); }
+  function render(move) { root.dataset.move = move || ''; root.innerHTML = views[top().v](top()); if (top().v === 'home') { $('#sort').value = ui.sort; list(); } if (top().v === 'edit') checkNames(); if (top().v === 'pantry') items(); }
 
+  function card(r) { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}${!s && !r.minutes && r.category ? `<span>${esc(r.category)}</span>` : ''}</span></span></button>`; }
+  const nameOf = k => { const u = usage().by.get(k); return u ? u.item.en : k; };
   function list() {
-    const q = T.norm(ui.q).split(' ').filter(Boolean);
-    const rs = db.recipes.filter(r => (ui.owner === 'all' || (ui.owner === 'both' ? !r.owner_id : r.owner_id === ui.owner)) && (!ui.quick || (r.minutes && r.minutes <= 45)))
-      .filter(r => { const hay = T.norm(r.title + ' ' + r.ingredients.map(i => (i.en || '') + ' ' + (i.nl || '')).join(' ')); return q.every(w => hay.includes(w)); })
-      .sort((a, b) => (ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : 0) || a.title.localeCompare(b.title));
+    const q = T.norm(ui.q), n = active(ui.f), title = r => T.norm(r.title).includes(q) ? 0 : 1;
+    const rs = found().sort((a, b) => (q ? title(a) - title(b) : 0) || (ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : ui.sort === 'new' ? String(b.created_at || '').localeCompare(String(a.created_at || '')) : 0) || a.title.localeCompare(b.title));
     $('#count').textContent = rs.length + (rs.length === 1 ? ' recipe' : ' recipes');
-    $('#list').innerHTML = rs.map(r => { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}</span></span></button>`; }).join('')
-      || `<div class="empty"><span class="pic">${Art.look({ title: 'empty stew' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or filter.' : 'Tap Add to bring in the first one.'}</p></div>`;
+    $('#fn').hidden = !n; $('#fn').textContent = n; $('.sift').setAttribute('aria-label', n ? 'Filters, ' + n + ' active' : 'Filters');
+    const cs = count(r => r.category);
+    $('#cats').innerHTML = cs.size > 1 ? ['', ...CATS.filter(c => cs.has(c)), ...[...cs.keys()].filter(c => !CATS.includes(c))].map(c => `<button data-do="cat" data-v="${esc(c)}" aria-pressed="${ui.f.cat === c}">${esc(c || 'Everything')}</button>`).join('') : '';
+    const f = ui.f, ps = [f.cuisine && ['cuisine', f.cuisine], f.tag && ['tag', f.tag], f.max && ['max', 'Up to ' + time(f.max)], f.min && ['min', f.min + ' stars or more'], f.extra && ['extra', EXTRA[f.extra][0]], ...f.has.map(k => ['has', 'With ' + nameOf(k).toLowerCase(), k]), ...f.not.map(k => ['not', 'No ' + nameOf(k).toLowerCase(), k])].filter(Boolean);
+    $('#pills').innerHTML = ps.map(([k, l, v]) => `<button data-do="unpill" data-k="${k}" data-v="${esc(v || '')}" aria-label="Remove filter: ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('') + (ps.length > 1 ? '<button class="link" data-do="nofilter">Clear all</button>' : '');
+    $('#list').innerHTML = rs.map(card).join('')
+      || `<div class="empty"><span class="pic">${Art.look({ title: 'empty stew' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or fewer filters.' : 'Tap Add to bring in the first one.'}</p>${n || ui.q ? '<button class="btn second" data-do="nofilter">Clear search and filters</button>' : ''}</div>`;
+  }
+  function items() {
+    const by = usage().by, q = T.norm(ui.iq), all = new Map();
+    if (ui.shelf === 'all') for (const m of P.all()) all.set(m.en.toLowerCase(), m);
+    for (const [k, u] of by) all.set(k, u.item);
+    const xs = [...all].filter(([, m]) => !q || q.split(' ').every(w => hits(T.norm(m.en + ' ' + m.nl + ' ' + (m.names || []).join(' ')), w)));
+    $('#items').innerHTML = P.GROUPS.map(g => { const in_ = xs.filter(([, m]) => m.group === g).sort((a, b) => a[1].en.localeCompare(b[1].en)); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(([k, m]) => { const n = by.has(k) ? by.get(k).ids.length : 0; return `<button data-do="item" data-k="${esc(k)}"><span><b>${esc(m.en)}</b><small lang="nl">${esc(m.nl || 'Dutch name missing')}</small></span><span class="n">${n ? n + (n === 1 ? ' recipe' : ' recipes') : ''}</span></button>`; }).join('')}</div></section>` : ''; }).join('') || '<p>Nothing found. Use Add new to put it on the list.</p>';
+  }
+
+  // ---------- the filter sheet ----------
+  function filters() {
+    const f = JSON.parse(JSON.stringify(ui.f)), d = document.createElement('dialog'); d.className = 'filters';
+    const opts = (k, xs) => `<div class="tags" role="group">${xs.map(([v, l, n]) => `<button type="button" data-k="${k}" data-v="${esc(v)}" aria-pressed="${String(f[k]) === String(v)}">${esc(l)}${n ? `<small>${n}</small>` : ''}</button>`).join('')}</div>`;
+    const tally = (get, order) => [...count(get)].sort((a, b) => order ? a[0].localeCompare(b[0]) : b[1] - a[1] || a[0].localeCompare(b[0])).map(([v, n]) => [v, v, n]);
+    const names = [...usage().by].map(([k, u]) => [k, u.item]).sort((a, b) => a[1].en.localeCompare(b[1].en));
+    const chosen = () => ['has', 'not'].map(k => f[k].map(v => `<button type="button" data-out="${k}" data-v="${esc(v)}" class="${k}">${k === 'has' ? 'With ' : 'Without '}${esc(nameOf(v))}${icon('close')}</button>`).join('')).join('');
+    const sec = (t, h) => h.includes('<button') ? `<section><h3>${t}</h3>${h}</section>` : '';
+    const draw = () => {
+      const y = $('.body', d) ? $('.body', d).scrollTop : 0, n = found(f).length;
+      d.innerHTML = `<header><h2>Filters</h2><button type="button" class="link" data-clear>Clear all</button><button type="button" class="icon" data-close aria-label="Close">${icon('close')}</button></header><div class="body">
+        <section><h3>Ingredients</h3><div class="pills">${chosen()}</div><div class="two"><label>Must have<input list="ings" data-ing="has" placeholder="Chicken" autocomplete="off"></label><label>Without<input list="ings" data-ing="not" placeholder="Nuts" autocomplete="off"></label></div><datalist id="ings">${names.flatMap(([, m]) => m.nl && m.nl !== m.en ? [m.en, m.nl] : [m.en]).map(x => `<option value="${esc(x)}">`).join('')}</datalist></section>
+        ${sec('Category', opts('cat', tally(r => r.category)))}${sec('Time', opts('max', [15, 30, 45, 60, 120].map(m => [m, 'Up to ' + time(m)])))}${sec('Cuisine', opts('cuisine', tally(r => r.cuisine, 1)))}${sec('Rating', opts('min', [[3, '3 or more'], [4, '4 or more'], [5, '5 stars']]))}${sec('Tags', opts('tag', tally(r => r.tags)))}${sec('More', opts('extra', Object.entries(EXTRA).map(([k, x]) => [k, x[0], db.recipes.filter(x[1]).length])))}</div>
+        <footer><button type="button" class="btn" data-show>${n ? 'Show ' + n + (n === 1 ? ' recipe' : ' recipes') : 'No recipes match'}</button></footer>`;
+      $('.body', d).scrollTop = y;
+    };
+    d.addEventListener('click', e => {
+      if (e.target === d) return d.close();
+      const b = e.target.closest('button'); if (!b) return;
+      if ('close' in b.dataset) return d.close();
+      if ('show' in b.dataset) { ui.f = f; d.close(); return; }
+      if ('clear' in b.dataset) { Object.assign(f, noFilter()); return draw(); }
+      if (b.dataset.out) { f[b.dataset.out] = f[b.dataset.out].filter(x => x !== b.dataset.v); return draw(); }
+      const { k, v } = b.dataset, num = k === 'max' || k === 'min'; f[k] = String(f[k]) === v ? (num ? 0 : '') : num ? +v : v; draw(); const again_ = $(`[data-k="${k}"][data-v="${CSS.escape(v)}"]`, d); if (again_) again_.focus();
+    });
+    const add = x => { const m = x.value.trim() && P.find(x.value); if (!x.value.trim()) return; const k = m ? m.en.toLowerCase() : T.norm(x.value); if (!usage().by.has(k)) { x.setCustomValidity('Not used in any recipe'); x.reportValidity(); return; } const w = x.dataset.ing; f.has = f.has.filter(v => v !== k); f.not = f.not.filter(v => v !== k); f[w].push(k); draw(); };
+    d.addEventListener('input', e => { const x = e.target; if (!x.dataset.ing) return; x.setCustomValidity(''); if (names.some(([, m]) => m.en === x.value || m.nl === x.value) && (!e.inputType || e.inputType === 'insertReplacementText')) add(x); });
+    d.addEventListener('change', e => { if (e.target.dataset.ing) add(e.target); });
+    d.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.ing) { e.preventDefault(); add(e.target); } });
+    d.addEventListener('close', () => { d.remove(); if (top().v === 'home') { list(); scrollTo(0, 0); } });
+    draw(); document.body.append(d); d.showModal();
+  }
+
+  // ---------- importing a prepared file ----------
+  async function openPack(file) {
+    let j; try { j = JSON.parse(await file.text()); } catch (e) { throw new Error('This file could not be read. Choose the .json recipe file.'); }
+    if (j.format !== 'family-recipes' || !Array.isArray(j.recipes)) throw new Error('This is not a recipe file from Claude.');
+    const str = (x, n) => String(x == null ? '' : x).slice(0, n), num = (x, m) => Number.isInteger(x) && x > 0 && x <= m ? x : null;
+    const recipes = j.recipes.filter(r => r && str(r.title, 200).trim()).map(r => { const yt = r.video_url && Web.youtube(r.video_url); return {
+      title: str(r.title, 200).trim(), category: str(r.category, 40), cuisine: str(r.cuisine, 40), tags: (r.tags || []).map(t => str(t, 40)).slice(0, 20), servings: num(r.servings, 99), minutes: num(r.minutes, 6000),
+      ingredients: (r.ingredients || []).map(i => 'head' in i ? { head: str(i.head, 200) } : { amount: str(i.amount, 40), unit: str(i.unit, 20), en: str(i.en, 200), nl: str(i.nl, 200), note: str(i.note, 400) }),
+      steps: (r.steps || []).map(s => ({ text: str(s.text, 5000), pic: s.pic })), notes: str(r.notes, 20000), source: 'onenote', source_url: safeUrl(str(r.source_url, 2000)), video_url: yt ? 'https://youtu.be/' + yt.id : '', onenote_id: str(r.import_id, 200) || null, pic: r.pic }; });
+    const have = new Set(db.recipes.map(r => r.onenote_id).filter(Boolean));
+    ui.pack = { recipes, photos: j.photos || {}, have, owner: S.me, picked: new Set(recipes.map((r, i) => i).filter(i => !have.has(recipes[i].onenote_id))) };
+    render(); scrollTo(0, 0);
+  }
+  async function unpack() {
+    const k = ui.pack, todo = [...k.picked].filter(i => !k.have.has(k.recipes[i].onenote_id)).map(i => k.recipes[i]), all = todo.length, failed = []; let done = 0, why = '';
+    if (!all) { toast('These recipes are already in the app.'); return; }
+    dirty = true; const box = $('.dock');
+    const show = () => { box.innerHTML = `<div class="going" role="status"><b>${done} of ${all} imported</b><i><span style="width:${Math.round(done / all * 100)}%"></span></i></div>`; }; show();
+    const blob = async name => { const u = k.photos[name]; if (!/^data:image\/(jpeg|png|webp);base64,/.test(u || '')) return null; const b = atob(u.slice(u.indexOf(',') + 1)), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new Blob([a], { type: 'image/jpeg' }); };
+    const work = async () => { for (let r; (r = todo.shift());) {
+      const fresh = [];
+      try {
+        const up = async n => { const b = n && await blob(n); if (!b) return null; const p = await S.addPhoto(b); fresh.push(p); return p; };
+        const { pic, ...rest } = r, steps = [];
+        const photo_path = await up(pic);
+        for (const s of r.steps) { const photo = await up(s.pic); steps.push(photo ? { text: s.text, photo } : { text: s.text }); }
+        await S.save({ ...rest, steps, photo_path, owner_id: k.owner || null }); done++; show();
+      } catch (e) { console.error(r.title, e); drop(fresh); failed.push(r.title); why = e.message; if (/update from Claude/.test(why)) todo.length = 0; }
+    } };
+    await Promise.all([work(), work(), work()]);
+    dirty = false; await reload();
+    if (failed.length) { ui.pack = null; stack = [{ v: 'home' }]; render(); throw new Error(done + ' imported. ' + (/update from Claude/.test(why) ? why : failed.length + ' did not work: ' + failed.slice(0, 3).join(', ') + '. Import the file again to add only those. (' + why + ')')); }
+    ui.pack = null; home(); toast('Imported ' + done + (done === 1 ? ' recipe' : ' recipes'));
   }
 
   // ---------- editing ----------
-  const blank = () => ({ title: '', owner_id: S.me, servings: 4, minutes: null, ingredients: [], steps: [], notes: '', source: 'typed', source_url: '', video_url: '', photo_path: null });
+  const blank = () => ({ title: '', owner_id: S.me, category: '', cuisine: '', tags: [], servings: null, minutes: null, ingredients: [], steps: [], notes: '', source: 'typed', source_url: '', video_url: '', photo_path: null });
   function openDraft(d) { draft = d; dirty = false; if (top().v === 'edit') { render(); scrollTo(0, 0); } else go('edit'); }
   function readForm() {
     const f = $('#form'), v = n => f.elements[n].value.trim();
     const rows = $$('[data-row]', f).map(el => { const g = k => $(`[data-f="${k}"]`, el).value.trim(); return el.dataset.row === 'head' ? { head: g('head') } : { amount: g('amount'), unit: g('unit'), en: g('en'), nl: g('nl'), note: g('note') }; }).filter(i => i.head || i.en || i.nl);
-    return { title: v('title'), owner_id: v('owner') || null, servings: Math.min(99, Math.max(1, Math.round(+v('servings')) || 4)), minutes: +v('minutes') > 0 ? Math.min(6000, Math.round(+v('minutes'))) : null, ingredients: rows, steps: $$('.sr', f).map(el => ({ text: $('textarea', el).value.trim(), ...shots.get(el.dataset.k) })).filter(s => s.text || s.photo || s.file), notes: v('notes'), source_url: v('source_url'), video_url: v('video_url') };
+    return { title: v('title'), owner_id: v('owner') || null, category: v('category'), cuisine: v('cuisine'), tags: [...new Set(v('tags').split(',').map(t => t.trim().slice(0, 40)).filter(Boolean))].slice(0, 20), servings: +v('servings') > 0 ? Math.min(99, Math.max(1, Math.round(+v('servings')))) : null, minutes: +v('minutes') > 0 ? Math.min(6000, Math.round(+v('minutes'))) : null, ingredients: rows, steps: $$('.sr', f).map(el => ({ text: $('textarea', el).value.trim(), ...shots.get(el.dataset.k) })).filter(s => s.text || s.photo || s.file), notes: v('notes'), source_url: v('source_url'), video_url: v('video_url') };
   }
   const field = (row, k) => $(`[data-f="${k}"]`, row);
   function checkNames() { $$('.ir[data-row="ing"]').forEach(row => { const en = field(row, 'en'), nl = field(row, 'nl'); en.classList.toggle('miss', !en.value && !!nl.value); nl.classList.toggle('miss', !nl.value && !!en.value); }); }
@@ -219,6 +355,7 @@
   root.addEventListener('input', e => {
     const x = e.target;
     if (x.id === 'q') { ui.q = x.value; list(); return; }
+    if (x.id === 'iq') { ui.iq = x.value; items(); return; }
     if (x.closest('#form')) dirty = true;
     if (x.dataset.f === 'nl') x.dataset.auto = '';
     if (x.dataset.f === 'en') { const nl = field(x.closest('.ir'), 'nl'); if (!nl.value || nl.dataset.auto) { nl.value = T.toDutch(x.value); nl.dataset.auto = nl.value ? '1' : ''; } }
@@ -233,6 +370,9 @@
   root.addEventListener('change', e => {
     const x = e.target;
     if (x.dataset.f === 'nl') { const en = field(x.closest('.ir'), 'en'); if (!en.value) { en.value = T.toEnglish(x.value); checkNames(); retitle(x.closest('.ir')); } }
+    if (x.id === 'pack' && x.files[0]) { openPack(x.files[0]).catch(fail); return; }
+    if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
+    if (x.dataset.pack) { ui.pack.picked[x.checked ? 'add' : 'delete'](+x.dataset.pack); again(); return; }
     if (x.id === 'sort') { ui.sort = x.value; list(); }
     if (x.id === 'section') { ui.section = x.value; ui.pages = null; ui.picked = new Set(); render(); if (x.value) loadPages(); }
     if (x.dataset.page) { ui.picked[x.checked ? 'add' : 'delete'](x.dataset.page); const y = scrollY; render(); scrollTo(0, y); }
@@ -315,7 +455,15 @@
   // ---------- taps ----------
   const acts = {
     home: () => leave().then(ok => { if (ok) home(); }),
-    quick: b => { ui.quick = !ui.quick; b.setAttribute('aria-pressed', ui.quick); list(); },
+    pantry: () => { if (top().v !== 'pantry') go('pantry'); }, item: b => go('item', { k: b.dataset.k }), newitem: () => go('item', { k: '' }),
+    shelf: b => { ui.shelf = b.dataset.k; $$('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); items(); },
+    filters, cat: b => { ui.f.cat = b.dataset.v; const x = $('#cats').scrollLeft; list(); $('#cats').scrollLeft = x; },
+    unpill: b => { const { k, v } = b.dataset; if (k === 'has' || k === 'not') ui.f[k] = ui.f[k].filter(x => x !== v); else ui.f[k] = k === 'max' || k === 'min' ? 0 : ''; list(); },
+    nofilter: () => { ui.f = noFilter(); ui.q = ''; $('#q').value = ''; list(); },
+    jump: b => { ui.f = { ...noFilter(), [b.dataset.k]: b.dataset.v }; ui.q = ''; ui.owner = 'all'; home(); },
+    packfile: () => { ui.pack = null; go('import'); }, unpack, packall: () => { const k = ui.pack; k.picked = k.picked.size ? new Set() : new Set(k.recipes.map((r, i) => i).filter(i => !k.have.has(k.recipes[i].onenote_id))); again(); },
+    fill: async () => { const r = db.recipes.find(x => x.id === top().id); toast('Getting the recipe…'); const page = await S.fetchPage(r.source_url), w = Web.read(page.html, page.url); if (!w) throw new Error('No recipe was found on this page. Open the original page and use Paste text.');
+      const d = JSON.parse(JSON.stringify(r)); Object.assign(d, { ingredients: w.ingredients, steps: w.steps, servings: w.servings || d.servings, minutes: w.minutes || d.minutes, video_url: d.video_url || w.video_url }); await fetchPhotos(d, d.photo_path ? null : w.image, S.fetchImage); if (top().v !== 'recipe') return; openDraft(d); dirty = true; },
     tick: b => { const id = top().id, set = ui.ticks[id] = ui.ticks[id] || new Set(), n = +b.dataset.n; set[set.has(n) ? 'delete' : 'add'](n); b.setAttribute('aria-pressed', set.has(n)); },
     cook: () => { ui.step = 0; go('cook', { id: top().id }); return awake(); },
     next: () => turn(1), prev: () => turn(-1),
@@ -364,7 +512,7 @@
   $('button', timerBox).onclick = () => { clearInterval(ticking); timerBox.hidden = true; };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) awake(); });
   function again() { const y = scrollY; render(); scrollTo(0, y); }
-  function serve(d) { const r = db.recipes.find(x => x.id === top().id); ui.serves[r.id] = Math.min(40, Math.max(1, (ui.serves[r.id] || r.servings) + d)); again(); const b = $(`[data-do="${d < 0 ? 'less' : 'more'}"]`); if (b) b.focus({ preventScroll: true }); }
+  function serve(d) { const r = db.recipes.find(x => x.id === top().id); ui.serves[r.id] = Math.min(99, Math.max(1, (ui.serves[r.id] || r.servings || 1) + d)); again(); const b = $(`[data-do="${d < 0 ? 'less' : 'more'}"]`); if (b) b.focus({ preventScroll: true }); }
   function addRow(i) { $('#rows').insertAdjacentHTML('beforeend', rowHtml(i, true)); const r = $('#rows').lastElementChild; $('input', r).focus(); dirty = true; }
   root.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) busy(b, () => acts[b.dataset.do](b)); });
 
@@ -385,7 +533,12 @@
       } finally { say(''); }
     },
     paste: async () => { const r = T.recipe($('#pasted').value); const d = { ...blank(), ...r, source: r.source_url ? 'web' : 'text' }; d.steps = r.steps.map(s => ({ text: s.text })); delete d.lang; delete d.image; if (!r.ingredients.length) d.warn = 'No ingredients were found. Check the notes and method below.'; openDraft(d); dirty = true; },
-    recipe: saveDraft
+    recipe: saveDraft,
+    item: async f => {
+      const k = f.dataset.k, en = k || T.norm(f.elements.en.value), nl = f.elements.nl.value.trim(), same = f.elements.same ? f.elements.same.value.toLowerCase() : '';
+      if (!en || !nl) { toast('Fill in both names.', true); return; }
+      await S.learn([{ en, nl, grp: f.elements.grp.value, same_as: same }]); await reload(); toast(same ? 'Merged into ' + f.elements.same.value : 'Saved ' + en); return back();
+    }
   };
   root.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('.btn:not([type])', e.target), () => forms[e.target.dataset.form](e.target)); });
 
