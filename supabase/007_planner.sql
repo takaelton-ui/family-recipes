@@ -41,17 +41,21 @@ create table if not exists public.votes (
   primary key (recipe_id, user_id)
 );
 create index if not exists votes_user on public.votes (user_id);
+create table if not exists public.ingredient_photos (
+  key text primary key check (length(key) between 1 and 120 and key = lower(key)), -- your own photo of an ingredient
+  photo_path text not null check (length(photo_path) <= 200)
+);
 alter table public.stock add column if not exists frozen boolean not null default false; -- lies in the freezer
 
 do $$
 declare t text;
 begin
-  foreach t in array array['meals', 'books', 'book_recipes', 'diary', 'votes'] loop
+  foreach t in array array['meals', 'books', 'book_recipes', 'diary', 'votes', 'ingredient_photos'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop;
-  foreach t in array array['meals', 'books', 'book_recipes', 'diary'] loop
+  foreach t in array array['meals', 'books', 'book_recipes', 'diary', 'ingredient_photos'] loop
     execute format('drop policy if exists "members use %s" on public.%I', t, t);
     execute format('create policy "members use %s" on public.%I for all to authenticated using ((select private.is_member())) with check ((select private.is_member()))', t, t);
   end loop;
