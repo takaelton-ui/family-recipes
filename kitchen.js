@@ -27,6 +27,24 @@
       return `${toC(+a)}${b ? '–' + toC(+b) : ''} °C (${a}${b ? '–' + b : ''} °F)`;
     });
   }
+  // ---------- what the oven has to do ----------
+  // Temperatures inside the meat, of oil or of an air fryer are not oven settings.
+  const HOT = /\b(oven|bake|baking|roast|preheat|pre-heat|broil|gas (?:mark )?\d)\b/i, NOTOVEN = /(internal|thermometer|registers?|reads|reaches|meat|centre of|center of|air ?fry(?:er)?|\boil\b|syrup|slow cooker|dutch oven|skillet|frying pan)[^.]{0,40}$/i;
+  // "2 1/2 hours", "3-1/2" and "2½" are one number
+  const PART = { '½': .5, '¼': .25, '¾': .75, '⅓': .33, '⅔': .67 };
+  const whole = s => s.replace(/(\d+)[\s-]*(\d)\s*[\/⁄]\s*(\d)(?=\s*-?\s*(?:hours?|hrs?|uur|min))/gi, (a, n, x, y) => String(Math.round((+n + x / y) * 100) / 100)).replace(/(\d*)\s*([½¼¾⅓⅔])/g, (a, n, f) => String((+n || 0) + PART[f]));
+  const mins = t => { const s = whole(t); const h = s.match(/(\d+(?:[.,]\d+)?)(?:\s*(?:-|–|to)\s*\d+(?:[.,]\d+)?)?\s*(?:hours?|hrs?|uur)\b/i), m = s.match(/(\d+)(?:\s*(?:-|–|to|tot)\s*\d+)?\s*(?:minutes?|minuten|mins?)\b/i); return Math.round((h ? parseFloat(h[1].replace(',', '.')) * 60 : 0) + (m ? +m[1] : 0)); };
+  function ovenTemps(s) {
+    const t = warm(s), out = []; let fan = 0;
+    for (const m of t.matchAll(/(fan(?: oven)?(?: at)?\s*)?\b(\d{3})(?:–(\d{3}))?\s*(?:°|º|˚|o|deg(?:rees?)?)?\s*(?:C\b|celsius)/gi)) { const n = +m[2]; if (n < 110 || n > 275 || NOTOVEN.test(t.slice(Math.max(0, m.index - 60), m.index))) continue; if (m[1]) fan = n; else out.push(n); }
+    return { temp: out[0] || (fan ? fan + 20 : 0), fan };
+  }
+  // For each step: the setting that applies there, with the time when the step gives one.
+  function oven(steps) {
+    let cur = null; let stages = false; const out = steps.map(s => { const t = s.text || '', hot = HOT.test(t.replace(/dutch oven/gi, '')) && !/air ?fry/i.test(t); if (hot) { const x = ovenTemps(t); if (x.temp) cur = x; }
+      if (!hot || !cur) return null; const only = t.split(/(?<=[.!])\s+/).filter(p => /\b(bake|roast|broil|oven|cook)\b/i.test(p) && !/preheat|pre-heat|heat (?:the|your) oven|remove|take .{0,20}out|rest\b|minutes before|\b(check|additional|another|extra|longer|again)\b/i.test(p)).map(mins).find(n => n > 0); const change = /\b(lower the|reduce|turn (?:it |the (?:oven|heat) )?(?:down|up)|increase|raise) (?:the )?[^.]{0,40}\d{3}/i.test(t); if (change) stages = true; return { ...cur, minutes: change ? 0 : only || 0 }; }); // two stages in one step: the time is yours to set
+    const first = out.find(Boolean) || null, main = stages && first ? { ...first, minutes: 0 } : out.find(x => x && x.minutes >= 5) || first; return { steps: out, main };
+  }
   // ---------- ingredients inside a step ----------
   const stem = w => w.replace(/(?:ies)$/, 'y').replace(/(oes)$/, 'o').replace(/([^s])s$/, '$1');
   const words = s => T.norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(stem);
@@ -93,5 +111,5 @@
   const plus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
   const monday = d => plus(d, -((d.getDay() + 6) % 7));
   const from = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-  root.Kitchen = { MAINS, mains, amount, canMetric, warm, inSteps, schedule, iso, plus, monday, from };
+  root.Kitchen = { mins, oven, MAINS, mains, amount, canMetric, warm, inSteps, schedule, iso, plus, monday, from };
 })(typeof window === 'undefined' ? globalThis : window);

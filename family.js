@@ -159,6 +159,49 @@ window.Family = function (c) {
     });
   }
 
+  // ---------- the oven ----------
+  function ovenSheet(set) {
+    const d = document.createElement('dialog'); d.className = 'oven'; let st = null, stopPoll = false; const v = { heat: 'both', temp: 180, minutes: 0, ...(set || {}) }, base = v.temp, fan = v.fan || Math.max(30, base - 20);
+    const say = (t, bad) => { const p = $('.say', d); if (p) { p.textContent = t || ''; p.classList.toggle('bad', !!bad); } };
+    const read = () => { const t = $('[name=temp]', d), m = $('[name=min]', d); if (t) { v.temp = Math.round(+t.value) || 0; v.minutes = Math.round(+m.value) || 0; } };
+    const left = s => s > 0 ? ', ' + time(Math.max(1, Math.round(s / 60))) + ' left' : '';
+    function draw() {
+      const head = `<header class="row"><h2>${st && st.linked ? esc(st.name || 'Oven') : 'Oven'}</h2><button type="button" class="icon" data-a="close" aria-label="Close">${icon('close')}</button></header>`;
+      if (!st) { d.innerHTML = head + '<p class="say" role="status">Looking for the oven…</p>'; return; }
+      if (st.error) { d.innerHTML = head + `<p>${esc(st.error)}</p><button class="btn" data-a="retry">Try again</button>${/set up/i.test(st.error) ? '' : '<button class="btn second" data-a="connect">Connect the oven</button>'}`; return; }
+      if (st.code) { d.innerHTML = head + `<p>Open Home Connect, sign in with the account of your Home Connect app, and allow everything it asks.</p><p class="code">${esc(st.code)}</p><a class="btn" href="${esc(/^https:\/\/([\w-]+\.)*home-connect\.com\//.test(st.url) ? st.url : 'https://api.home-connect.com/security/oauth/device_verify')}" target="_blank" rel="noopener noreferrer">Open Home Connect</a><p class="say" role="status">Waiting for you to finish there. Keep this screen open.</p>`; return; }
+      if (!st.linked) { d.innerHTML = head + '<p>Connect your Bosch oven once. After that, this app can send the heating type, temperature and time to it.</p><button class="btn" data-a="connect">Connect the oven</button><p class="say" role="status"></p>'; return; }
+      const r = st.running, news = !st.online ? 'The oven is not online. Check that it is on and connected to Wi-Fi.' : r ? `Now on${r.temp ? ' at ' + r.temp + ' °C' : ''}${left(r.left)}.` : st.door && st.door !== 'Closed' && st.door !== 'Locked' ? 'The door is open.' : 'Ready.';
+      d.innerHTML = head + `<p class="now_">${news}</p>${r ? '<button class="btn danger" data-a="stop">Stop the oven</button>' : ''}${st.online ? `<fieldset><legend>Heating</legend><div class="seg">${[['both', 'Top and bottom'], ['hot', 'Hot air']].map(([k, l]) => `<button type="button" data-heat="${k}" aria-pressed="${v.heat === k}">${l}</button>`).join('')}</div></fieldset>
+        <div class="two"><label>Temperature, °C<input name="temp" type="number" inputmode="numeric" min="30" max="275" step="5" value="${v.temp}"></label><label>Minutes<input name="min" type="number" inputmode="numeric" min="0" max="720" value="${v.minutes || ''}" placeholder="None"></label></div>
+        <p class="muted">${set ? 'Hot air is set 20 °C lower, as most recipes are for top and bottom heat. ' : ''}Leave the minutes empty to preheat.</p>
+        <button class="btn" data-a="send">Put it on the oven</button><button class="btn second" data-a="start" ${st.start ? '' : 'disabled'}>Start the oven now</button>${st.start ? '' : '<p class="muted">To start from here, first allow remote start on the oven itself. It switches off again after about a day.</p>'}` : '<button class="btn" data-a="retry">Try again</button>'}<p class="say" role="status"></p>`;
+    }
+    const load = async () => { st = null; draw(); try { st = await S.oven({ do: 'state' }); } catch (e) { st = { error: e.message }; } if (d.open) draw(); };
+    async function connect() {
+      say('Starting…'); let c; try { c = await S.oven({ do: 'connect' }); } catch (e) { st = { error: e.message }; draw(); return; }
+      st = c; draw(); let wait = c.wait; const end = Date.now() + c.seconds * 1000;
+      while (d.open && !stopPoll && Date.now() < end) { await new Promise(r => setTimeout(r, wait * 1000)); if (!d.open) return; try { const p = await S.oven({ do: 'poll', device: c.device }); if (p.linked) { toast('The oven is connected'); return load(); } if (p.slower) wait += 5; } catch (e) { st = { error: e.message }; draw(); return; } }
+      if (d.open) { st = { error: 'The code has expired. Connect again.' }; draw(); }
+    }
+    d.addEventListener('click', async e => {
+      if (e.target === d) return d.close(); const b = e.target.closest('button'); if (!b || b.disabled) return; const a = b.dataset.a;
+      if (a === 'close') return d.close();
+      if (b.dataset.heat) { read(); const was = v.heat; v.heat = b.dataset.heat; if (set && was !== v.heat && v.temp === (was === 'hot' ? fan : base)) v.temp = v.heat === 'hot' ? fan : base; draw(); return; }
+      if (a === 'retry') return load(); if (a === 'connect') return connect();
+      read();
+      if (a !== 'stop' && !(v.temp >= 30 && v.temp <= 275 && v.minutes >= 0 && v.minutes <= 720)) { say('Choose a temperature from 30 to 275 °C and a time up to 12 hours.', true); return; }
+      if (a === 'start' && !(await ask('Start the oven?', `It heats to ${v.temp} °C${v.minutes ? ' and stops after ' + time(v.minutes) : ' and stays on until you stop it'}. Make sure nothing is in it that should not get hot.`, 'Start', 'Not now'))) return;
+      b.disabled = true; say('Sending…');
+      try { const x = await S.oven(a === 'stop' ? { do: 'stop' } : { do: 'send', heat: v.heat, temp: v.temp, minutes: v.minutes || null, start: a === 'start' });
+        if (a === 'send') { say(x.timed || !v.minutes ? 'On the display of the oven. Press start there.' : 'On the display of the oven, without the time. Set the time there, then press start.'); b.disabled = false; }
+        else { toast(a === 'stop' ? 'The oven has stopped' : 'The oven is on'); setTimeout(() => { if (d.open) load(); }, 1500); }
+      } catch (e2) { say(e2.message, true); b.disabled = false; }
+    });
+    d.addEventListener('close', () => { stopPoll = true; d.remove(); }); document.body.append(d); d.showModal(); load();
+  }
+  const ovenBtn = (x, cls) => x ? `<button class="btn ${cls || 'second'}" data-do="oven" data-t="${x.temp}" data-fan="${x.fan || ''}" data-m="${x.minutes || ''}">${icon('oven')}Oven: ${x.temp} °C${x.minutes ? ', ' + time(x.minutes) : ''}</button>` : '';
+
   // ---------- share and print ----------
   function asText(r) {
     const k = factor(r), out = [r.title, [r.servings ? c.portions(r) : '', r.minutes ? time(r.minutes) : ''].filter(Boolean).join(', '), ''];
@@ -197,6 +240,7 @@ window.Family = function (c) {
     guests: b => { const x = db.books.find(y => y.id === top().id); return save(() => S.bookSave({ id: x.id, guests: Math.min(99, Math.max(1, (x.guests || 4) + +b.dataset.d)) })); },
     menubuy: async () => { const x = db.books.find(y => y.id === top().id), rs = db.inBook.filter(y => y.book_id === x.id).map(y => find(y.recipe_id)).filter(r => r && r.ingredients.length); if (!db.plan) throw new Error(NEED_SQL); for (const r of rs) await S.planSave(r.id, r.servings ? x.guests || 4 : 1); await lists(); go('groceries'); toast(n(rs.length, 'dish', 'dishes') + ' on the grocery list'); },
 
+    oven: b => ovenSheet(b.dataset.t ? { temp: +b.dataset.t, fan: +b.dataset.fan || 0, minutes: +b.dataset.m || 0 } : null),
     diary: () => go('diary'), made: () => diarySheet(cur()), diaryedit: b => { const x = db.diary.find(y => y.id === b.dataset.id); diarySheet(find(x.recipe_id), x); },
     votes: () => go('votes'), want1: async b => { ready(); const r = b.dataset.id ? find(b.dataset.id) : cur(), on = !wants(r.id).includes(S.me); await save(() => S.vote(r.id, on)); toast(on ? both(r.id) ? 'You both want this' : 'Your vote is in' : 'Vote taken back'); },
     useup: () => go('useup'), use: b => { const k = b.dataset.k; ui.use[ui.use.has(k) ? 'delete' : 'add'](k); again(); },
@@ -223,5 +267,5 @@ window.Family = function (c) {
   const made = r => { const xs = (db.diary || []).filter(x => x.recipe_id === r.id).sort((a, b) => a.made_on < b.made_on ? 1 : -1); return `<section class="made"><div class="row"><h2>Cooking diary</h2></div>${xs.length ? `<ul>${xs.slice(0, 5).map(x => `<li><button data-do="diaryedit" data-id="${esc(x.id)}"><b>${day(x.made_on, { day: 'numeric', month: 'long', year: 'numeric' })}</b>${x.note ? `<span>${esc(x.note)}</span>` : ''}</button></li>`).join('')}</ul>` : '<p class="muted">Not made yet.</p>'}<button class="btn second" data-do="made">We made this</button></section>`; };
   const shortcuts = () => `<nav class="ways" aria-label="More">${[['votes', 'heart', 'What shall we eat?'], ['useup', 'leaf', 'Use it up'], ['books', 'books', 'Cookbooks'], ['diary', 'note', 'Diary']].map(([k, i, l]) => `<button data-do="${k}">${icon(i)}${l}${k === 'votes' && matches().length ? `<i>${matches().length}</i>` : ''}</button>`).join('')}</nav>`;
   const shop = () => { if (!db.meals) return ''; const xs = upcoming(); return `<section><div class="row"><h2>From the week</h2><button class="link" data-do="week">Open the week</button></div><div class="seg" role="group" aria-label="How far ahead">${[7, 14].map(k => `<button data-do="reach" data-k="${k}" aria-pressed="${reach() === k}">Next ${k} days</button>`).join('')}</div>${xs.length ? `<p class="muted">${xs.map(m => { const r = find(m.recipe_id); return r ? esc(r.title) : ''; }).filter(Boolean).join(', ')}.</p>` : '<p class="muted">No meals planned.</p>'}</section>`; };
-  return { views, acts, forms, upcoming, recent, frozen, frozenIn, did, made, shortcuts, shop, addUrl, nextMeal };
+  return { ovenBtn, views, acts, forms, upcoming, recent, frozen, frozenIn, did, made, shortcuts, shop, addUrl, nextMeal };
 };

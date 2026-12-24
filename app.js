@@ -7,7 +7,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
 
-  const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], ah: [], usuals: [], photos: {}, meals: null, books: null, inBook: null, diary: null, votes: null, foods: null };
+  const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], ah: [], usuals: [], photos: {}, meals: null, books: null, inBook: null, diary: null, votes: null, foods: null, shops: null };
   const kept = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { /* private browsing */ } return v || ''; };
   const LOOKS = { grid: 'Tiles', big: 'Large photos', rows: 'Compact list' }, SORTS = { name: 'name', cat: 'category', rating: 'rating', time: 'quickest', few: 'fewest ingredients', new: 'newest', home: 'what we have', luck: 'surprise me' };
   const K = window.Kitchen; let F = null; // F: the family screens, set at the end
@@ -45,7 +45,19 @@
 
   // A photo of an ingredient: your own when you took one, otherwise from the open photo sites.
   const Foods = window.Foods, ownPhoto = k => { const x = (db.foods || []).find(f => f.key === k); return x && db.photos[x.photo_path]; };
-  const foodPic = (k, big) => { const own = ownPhoto(k), p = Foods.photo(k, big); return `<span class="fp${big ? ' big' : ''}${!own && p && p.cut ? ' cut' : ''}">${own || p ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(own || p.src)}">` : ''}</span>`; };
+  // k: the ingredient. mine: a product of ours, such as one brand of spice mix, which can have a photo of its own pack.
+  const seen = (k, mine) => (mine && ownPhoto(mine)) || ownPhoto(k) || (Foods.photo(k) || {}).src;
+  const foodPic = (k, big, mine) => { const own = (mine && ownPhoto(mine)) || ownPhoto(k), p = Foods.photo(k, big); return `<span class="fp${big ? ' big' : ''}${!own && p && p.cut ? ' cut' : ''}">${own || p ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(own || p.src)}">` : ''}</span>`; };
+  const snap = (k, name, big, inner) => `<label class="${inner ? 'link file' : 'fp add' + (big ? ' big' : '')}">${icon('photo')}${inner || '<span class="hid">Add a photo of ' + esc(name) + '</span>'}<input type="file" accept="image/*" data-food="${esc(k)}"></label>`;
+  // In lists: the photo, or a camera button where there is none yet.
+  const picOrAdd = (k, name, mine, big) => seen(k, mine) ? foodPic(k, big, mine) : snap(mine || k, name, big);
+  const stockKey = s => s.en.trim().toLowerCase().slice(0, 120);
+  async function takeFood(input) {
+    const file = input.files[0], k = input.dataset.food; if (!file) return; if (!db.foods) throw new Error(NEED_SQL);
+    toast('Saving the photo…'); const o = db.foods.find(y => y.key === k), p = await S.addPhoto(file);
+    try { await S.foodPhoto(k, p); } catch (e) { drop([p]); throw e; }
+    if (o) drop([o.photo_path]); Object.assign(db.photos, await S.photoUrls([p])); await lists(); $$('dialog[open]').forEach(d => d.close()); again(); toast('Photo saved');
+  }
   document.addEventListener('error', e => { if (e.target.matches && e.target.matches('.fp img')) e.target.remove(); }, true);
   // Something at home that can stand in for a missing ingredient.
   const standIn = k => Foods.instead(k).map(x => ({ ...x, at: atHome().get(x.en.toLowerCase()) })).find(x => x.at && !x.at.swap);
@@ -82,7 +94,7 @@
   };
   const sayMiss = r => { if (!r.ingredients.some(i => !i.head)) return ''; const n = lacks(r).length; return n ? 'Need ' + n : 'Have all'; };
   const statusPick = s => `<select class="stat ${s.status}" data-stat="${esc(s.id)}" aria-label="Status of ${esc(s.en)}">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const stockRow = s => `<div class="sk">${foodPic(itemKey(s.counts) || s.en.toLowerCase())}<button data-do="stockitem" data-id="${esc(s.id)}"><b>${esc(s.en)}</b><small>${[s.nl && `<span lang="nl">${esc(s.nl)}</span>`, s.brand && esc(s.brand), s.frozen && 'in the freezer'].filter(Boolean).join(', ')}</small>${s.status === 'check' && s.note ? `<small class="why">${esc(s.note)}</small>` : ''}</button>${statusPick(s)}</div>`;
+  const stockRow = s => `<div class="sk">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s))}<button data-do="stockitem" data-id="${esc(s.id)}"><b>${esc(s.en)}</b><small>${[s.nl && `<span lang="nl">${esc(s.nl)}</span>`, s.brand && esc(s.brand), s.frozen && 'in the freezer'].filter(Boolean).join(', ')}</small>${s.status === 'check' && s.note ? `<small class="why">${esc(s.note)}</small>` : ''}</button>${statusPick(s)}</div>`;
   function homeBox(r) {
     if (!stocked() || !r.ingredients.some(i => !i.head)) return '';
     const all = [...usage().of.get(r.id).keys()].filter(k => k !== 'water').length, xs = lacks(r);
@@ -93,7 +105,12 @@
   const NEED_SQL = 'The database needs the update from Claude first (the SQL file in the chat).';
   const groceries = () => window.Groceries.build({ plan: [...(db.plan || []), ...(F ? F.upcoming() : [])], recipes: db.recipes, stock: db.stock || [], rows: db.groceries || [], stockFor: k => atHome().get(k), keyOf: itemKey, P, T });
   const planBtn = r => { if (!r.ingredients.some(i => !i.head)) return ''; const p = planned(r.id); return `<button class="btn second" data-do="plan">${icon(p ? 'check' : 'cart')}${p ? 'On the grocery list' : 'Add to the grocery list'}</button>`; };
-  const grocRow = o => `<div class="gr${o.done ? ' done' : ''}"><button data-do="got" data-k="${esc(o.key)}" aria-pressed="${!!o.done}"><span class="tick">${icon('check')}</span>${foodPic(o.key)}<span><b>${esc(o.en || o.nl)}</b>${o.nl && o.nl !== o.en ? `<small lang="nl">${esc(o.nl)}</small>` : ''}${o.why.length ? `<small class="why">${esc(o.why.join(', '))}</small>` : ''}</span><span class="amt">${esc(o.amt.en)}</span></button><button class="icon" data-do="gmore" data-k="${esc(o.key)}" aria-label="More for ${esc(o.en || o.nl)}">${icon('dots')}</button></div>`;
+  // Where to buy it: the Albert Heijn product that also goes in the basket, then the links of other shops.
+  const shopsOf = k => [...(db.ah || []).filter(a => a.key === k).map(a => ({ ah: true, shop: 'Albert Heijn', name: a.name || 'Product ' + a.product_id, url: 'https://www.ah.nl/producten/product/wi' + a.product_id })), ...(db.shops || []).filter(x => x.key === k)];
+  const shopRows = (k, edit) => shopsOf(k).map(x => `<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer"><b>${esc(x.shop)}</b><small lang="nl">${esc(x.name)}</small></a>${edit ? `<button type="button" class="icon" data-do="unshop" data-k="${esc(k)}" data-id="${esc(x.ah ? '' : x.id)}" aria-label="Remove this link to ${esc(x.shop)}">${icon('close')}</button>` : ''}</li>`).join('');
+  const shopBox = k => `<section class="shops"><h2>Where to buy</h2>${shopsOf(k).length ? `<ul>${shopRows(k, true)}</ul>` : '<p class="muted">No shop yet. Copy the link of the product in the shop, and paste it here.</p>'}<form data-form="shop" data-k="${esc(k)}" class="quick"><label class="search">${icon('link')}<input name="link" maxlength="2500" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="Link to a product in a shop" placeholder="Paste a shop link" enterkeyhint="done"></label></form></section>`;
+  const packOf = o => { const s = o.stock && (db.stock || []).find(x => x.id === o.stock); return s ? stockKey(s) : ''; };
+  const grocRow = o => `<div class="gr${o.done ? ' done' : ''}"><button data-do="got" data-k="${esc(o.key)}" aria-pressed="${!!o.done}"><span class="tick">${icon('check')}</span>${foodPic(o.key, false, packOf(o))}<span><b>${esc(o.en || o.nl)}</b>${o.nl && o.nl !== o.en ? `<small lang="nl">${esc(o.nl)}</small>` : ''}${o.why.length ? `<small class="why">${esc(o.why.join(', '))}</small>` : ''}</span><span class="amt">${esc(o.amt.en)}</span></button><button class="icon" data-do="gmore" data-k="${esc(o.key)}" aria-label="More for ${esc(o.en || o.nl)}">${icon('dots')}</button></div>`;
   // Often bought first; what is still at home goes last.
   function usualBox(items) {
     if (!db.usuals || !db.usuals.length) return '';
@@ -170,10 +187,7 @@
   const portions = r => { if (ui.k[r.id]) { const x = (r.servings || 1) * ui.k[r.id], s = String(Math.round(x * 10) / 10); return r.servings ? 'Serves ' + s : s + ' ×'; } const n = ui.serves[r.id] || r.servings || 1; return r.servings ? 'Serves ' + n : n + ' ×'; };
   const linked = t => esc(t).replace(/https?:\/\/[^\s<]+[^\s<.,)]/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)}</a>`);
   // "20 minutes", "1 hour", "1,5 uur" inside a step
-  function stepMinutes(s) {
-    const h = s.match(/(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?|uur)\b/i), m = s.match(/(\d+)(?:\s*(?:-|–|to|tot)\s*\d+)?\s*(?:minutes?|minuten|mins?)\b/i);
-    return Math.min(1440, Math.round((h ? parseFloat(h[1].replace(',', '.')) * 60 : 0) + (m ? +m[1] : 0)));
-  }
+  const stepMinutes = s => Math.min(1440, K.mins(s));
 
   function stepNeeds(r) {
     const seen = new Set(), k = factor(r);
@@ -184,7 +198,7 @@
     const n = ui.step = Math.min(ui.step, r.steps.length - 1), s = r.steps[n], t = stepMinutes(s.text), last = n === r.steps.length - 1;
     return {
       prog: r.steps.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join(''),
-      now: `${shot(s)}<span class="n">Step ${n + 1} of ${r.steps.length}</span><p>${esc(words(s.text))}</p>${needLine(stepNeeds(r)[n])}${t ? `<button class="btn time" data-do="timer" data-m="${t}" data-l="${esc('Step ' + (n + 1) + ', ' + r.title)}">${icon('clock')}Start ${time(t)} timer</button>` : ''}`,
+      now: `${shot(s)}<span class="n">Step ${n + 1} of ${r.steps.length}</span><p>${esc(words(s.text))}</p>${needLine(stepNeeds(r)[n])}${F.ovenBtn(K.oven(r.steps).steps[n], 'time')}${t ? `<button class="btn time" data-do="timer" data-m="${t}" data-l="${esc('Step ' + (n + 1) + ', ' + r.title)}">${icon('clock')}Start ${time(t)} timer</button>` : ''}`,
       nav: `<button class="btn second" data-do="prev" aria-label="Previous step" ${n ? '' : 'disabled'}>${icon('back')}</button><button class="btn" data-do="${last ? 'done' : 'next'}">${last ? 'Finish' : 'Next step'}</button>`
     };
   }
@@ -213,7 +227,7 @@
       const u = usage().by.get(k), m = (u && u.item) || P.all().find(x => x.en.toLowerCase() === k) || { en: '', nl: '', group: 'Other' }, rs = (u ? u.ids : []).map(id => db.recipes.find(r => r.id === id)).filter(Boolean);
       const others = P.all().filter(x => x.en !== m.en).map(x => x.en).sort((a, b) => a.localeCompare(b));
       const kk = m.en.toLowerCase(), swaps = (t, xs) => xs.length ? `<section><h2>${t}</h2><ul class="swaps">${xs.map(x => `<li><button data-do="item" data-k="${esc(x.en.toLowerCase())}">${foodPic(x.en.toLowerCase())}<span><b>${esc(x.en)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ''}</span>${atHome().has(x.en.toLowerCase()) ? '<i>At home</i>' : ''}</button></li>`).join('')}</ul></section>` : '', ph = m.en ? Foods.photo(kk, true) : null, own = ownPhoto(kk);
-      return bar(m.en || 'New ingredient') + `<main class="page wide">${m.en ? `<div class="foodshot">${foodPic(kk, true)}<div>${own ? '<p class="muted">Your own photo</p>' : ph ? `<p class="muted">Photo: <a href="${esc(ph.link)}" target="_blank" rel="noopener noreferrer">${ph.from}</a></p>` : '<p class="muted">No photo yet</p>'}${db.foods ? `<label class="link file">${icon('photo')}${own ? 'Change my photo' : 'Use my own photo'}<input type="file" id="foodphoto" accept="image/*" data-k="${esc(kk)}"></label>${own ? `<button class="link" data-do="foodnophoto" data-k="${esc(kk)}">Remove my photo</button>` : ''}` : ''}</div></div>${swaps('Can be replaced by', Foods.instead(kk))}${swaps('Can replace', Foods.standsIn(kk))}` : ''}<form data-form="item" data-k="${esc(k)}">${m.en ? '' : '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
+      return bar(m.en || 'New ingredient') + `<main class="page wide">${m.en ? `<div class="foodshot">${picOrAdd(kk, m.en, '', true)}<div>${own ? '<p class="muted">Your own photo</p>' : ph ? `<p class="muted">Photo: <a href="${esc(ph.link)}" target="_blank" rel="noopener noreferrer">${ph.from}</a></p>` : '<p class="muted">No photo yet</p>'}${db.foods ? `${snap(kk, m.en, false, own ? 'Change my photo' : ph ? 'Use my own photo' : 'Add a photo')}${own ? `<button class="link" data-do="foodnophoto" data-k="${esc(kk)}">Remove my photo</button>` : ''}` : ''}</div></div>${shopBox(kk)}${swaps('Can be replaced by', Foods.instead(kk))}${swaps('Can replace', Foods.standsIn(kk))}` : ''}<form data-form="item" data-k="${esc(k)}">${m.en ? '' : '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
         ${m.en ? `<details class="more"><summary>This is the same as another ingredient<span class="chev">${icon('down')}</span></summary><label>Merge into<select name="same"><option value="">Do not merge</option>${others.map(o => `<option>${esc(o)}</option>`).join('')}</select></label></details>` : ''}<button class="btn second">Save ingredient</button></form>
         ${m.en ? `<div class="row"><h2>${rs.length ? 'Used in ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
     },
@@ -246,12 +260,12 @@
       const s = (db.stock || []).find(x => x.id === id) || { en: name || '', nl: name ? T.toDutch(name) : '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '' };
       if (id && !s.id) return bar('Ingredient') + '<main class="page"><p>This item was removed.</p></main>';
       const all = P.all().map(x => x.en).sort((a, b) => a.localeCompare(b)), show = v => v ? (P.exact(v) || { en: v }).en : '', ks = s.id ? [itemKey(s.counts), itemKey(s.swap)] : [], rs = [...new Set(ks.flatMap(k => (usage().by.get(k) || { ids: [] }).ids))].map(i => db.recipes.find(r => r.id === i));
-      return bar(s.en || 'New at home') + `<main class="page wide">${s.en ? `<div class="foodshot">${foodPic(itemKey(s.counts) || s.en.toLowerCase(), true)}<div><button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">What can replace it</button></div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
+      return bar(s.en || 'New at home') + `<main class="page wide">${s.en ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">What can replace it</button></div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
         <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" required></label><div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>
         <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <label>In recipes this is<input name="counts" list="master" maxlength="120" value="${esc(show(s.counts))}" placeholder="Same as the name"></label><label>Can also replace<input name="swap" list="master" maxlength="120" value="${esc(show(s.swap))}" placeholder="Nothing"></label>${(xs => xs.length ? `<div class="hints"><small>Suggestions</small><div class="tags">${xs.map(x => `<button type="button" data-do="swapfill" data-v="${esc(x.en)}">${esc(x.en)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</button>`).join('')}</div></div>` : '')(Foods.standsIn(itemKey(s.counts) || s.en).slice(0, 6))}<datalist id="master">${all.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
         ${db.meals ? `<label class="check"><input type="checkbox" name="frozen" ${s.frozen ? 'checked' : ''}><span>In the freezer</span></label>` : ''}<label>Note<textarea name="note" rows="2" maxlength="500">${esc(s.note)}</textarea></label><button class="btn">Save</button>${s.id ? '<button type="button" class="btn plain" data-do="stockdrop">Remove from the list</button>' : ''}</form>
-        ${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
+        ${s.id ? shopBox(itemKey(s.counts) || stockKey(s)) : ''}${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
     },
 
     import: () => {
@@ -274,7 +288,7 @@
         ${F.did(r)}<div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
         <div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>${portions(r)}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
         <div class="adj">${r.ingredients.some(i => !i.head && T.numbers(i.amount).length) ? `<button class="link" data-do="${ui.k[r.id] ? 'unscale' : 'scale'}">${ui.k[r.id] ? 'Back to the normal amounts' : 'We have a different amount'}</button>` : ''}${mixed(r) ? `<button class="link" data-do="metric">${ui.metric ? 'Show as written, in cups or °F' : 'Show in grams and °C'}</button>` : ''}</div>${homeBox(r)}${r.ingredients.length ? ingList(r, factor(r), stocked()) + planBtn(r) : safeUrl(r.source_url) ? `<p>Only the link was saved so far.</p>${S.demo ? '' : '<button class="btn" data-do="fill">Get the recipe from the website</button>'}` : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
-        <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}` : ''}${r.steps.length ? `<h2>Method</h2><ol class="method">${(needs => r.steps.map((x, i) => `<li><span>${esc(words(x.text))}${needLine(needs[i])}${shot(x)}</span></li>`).join(''))(stepNeeds(r))}</ol>` : ''}
+        <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}` : ''}${r.steps.length ? `<h2>Method</h2>${F.ovenBtn(K.oven(r.steps).main)}<ol class="method">${(needs => r.steps.map((x, i) => `<li><span>${esc(words(x.text))}${needLine(needs[i])}${shot(x)}</span></li>`).join(''))(stepNeeds(r))}</ol>` : ''}
         ${r.notes ? `<h2>Notes</h2><p class="notes">${linked(words(r.notes))}</p>` : ''}
         ${F.made(r)}
         <h2>What we think</h2><section class="rate">${db.members.map(m => { const v0 = (db.ratings.find(x => x.recipe_id === id && x.user_id === m.user_id) || {}).stars || 0; const mine = m.user_id === S.me;
@@ -343,7 +357,7 @@
         <div class="dock"><button class="btn" id="save">${q && ui.at < q - 1 ? 'Save and check next' : 'Save recipe'}</button></div></form></main>`;
     },
 
-    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Save from the Share button</h2><p class="muted">Send a recipe to this app from Safari, YouTube or another app. Set it up once per iPhone:</p><ol class="how"><li>Open the Shortcuts app and tap + for a new shortcut.</li><li>Add the action Open URLs. In its URL field, paste the address below, and put Shortcut Input straight behind it.</li><li>Tap the i, turn on Show in Share Sheet, and accept only URLs and Safari web pages.</li><li>Name it Save recipe. It then appears when you tap Share on a recipe page.</li></ol><button class="btn second" data-do="copyadd">Copy the address</button><p class="muted">The shortcut opens Safari, so sign in there once.</p><h2>Backup</h2><p class="muted">Saves all recipes, ratings, Dutch names and what is at home in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
+    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Bosch oven</h2><p class="muted">Send the heating type, temperature and time of a recipe to the oven.</p><button class="btn second" data-do="oven">Open the oven</button><h2>Save from the Share button</h2><p class="muted">Send a recipe to this app from Safari, YouTube or another app. Set it up once per iPhone:</p><ol class="how"><li>Open the Shortcuts app and tap + for a new shortcut.</li><li>Add the action Open URLs. In its URL field, paste the address below, and put Shortcut Input straight behind it.</li><li>Tap the i, turn on Show in Share Sheet, and accept only URLs and Safari web pages.</li><li>Name it Save recipe. It then appears when you tap Share on a recipe page.</li></ol><button class="btn second" data-do="copyadd">Copy the address</button><p class="muted">The shortcut opens Safari, so sign in there once.</p><h2>Backup</h2><p class="muted">Saves all recipes, ratings, Dutch names and what is at home in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
   };
 
   const UNITS = ['', 'g', 'kg', 'ml', 'cl', 'dl', 'l', 'tsp', 'tbsp', 'cup', 'pinch', 'handful', 'slice', 'can', 'jar', 'pack', 'bunch', 'oz', 'lb', 'mg'];
@@ -367,7 +381,8 @@
     const box = $('#picks'); if (!show || db.recipes.length < 12) { box.innerHTML = ''; return; }
     if (box.firstChild) return;
     const rows = window.Season.picks(db.recipes, new Date(), { score: r => score(r.id), photo: r => !!db.photos[r.photo_path], lacks: stocked() ? r => lacks(r).length : null, recent: F.recent, frozen: F.frozen().length ? r => F.frozenIn(r).length : null, uses: r => [...usage().of.get(r.id).values()].map(m => m.en) });
-    box.innerHTML = rows.map(x => `<section class="rail"><h2>${esc(x.title)}</h2>${x.why ? `<p class="muted">${esc(x.why)}</p>` : ''}<div class="track" tabindex="0" role="group" aria-label="${esc(x.title)}">${x.recipes.map(card).join('')}</div></section>`).join('') + '<h2 class="all">All recipes</h2>';
+    box.innerHTML = rows.map(x => `<section class="rail"><div class="row"><h2>${esc(x.title)}</h2><div class="arrows"><button class="icon" data-do="slide" data-d="-1" aria-label="Back in ${esc(x.title)}" disabled>${icon('back')}</button><button class="icon next" data-do="slide" data-d="1" aria-label="More in ${esc(x.title)}">${icon('back')}</button></div></div>${x.why ? `<p class="muted">${esc(x.why)}</p>` : ''}<div class="track" tabindex="0" role="group" aria-label="${esc(x.title)}">${x.recipes.map(card).join('')}</div></section>`).join('') + '<h2 class="all">All recipes</h2>';
+    $$('.track', box).forEach(t => { const set = () => { const [a, b] = $$('.arrows button', t.closest('.rail')), end = t.scrollWidth - t.clientWidth; a.disabled = t.scrollLeft < 8; b.disabled = t.scrollLeft > end - 8; a.parentNode.hidden = end < 8; }; t.addEventListener('scroll', set, { passive: true }); set(); });
   }
   // "Cook with": one photo per main ingredient. Tap more than one to combine them.
   function cookWith() {
@@ -419,16 +434,17 @@
     if (ui.shelf === 'all') for (const m of P.all()) all.set(m.en.toLowerCase(), m);
     for (const [k, u] of by) all.set(k, u.item);
     const xs = [...all].filter(([, m]) => !q || q.split(' ').every(w => hits(T.norm(m.en + ' ' + m.nl + ' ' + (m.names || []).join(' ')), w)));
-    $('#items').innerHTML = P.GROUPS.map(g => { const in_ = xs.filter(([, m]) => m.group === g).sort((a, b) => a[1].en.localeCompare(b[1].en)); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(([k, m]) => { const n = by.has(k) ? by.get(k).ids.length : 0; return `<button data-do="item" data-k="${esc(k)}">${foodPic(k)}<span><b>${esc(m.en)}</b><small lang="nl">${esc(m.nl || 'Dutch name missing')}</small></span><span class="n">${n ? n + (n === 1 ? ' recipe' : ' recipes') : ''}</span></button>`; }).join('')}</div></section>` : ''; }).join('') || '<p>Nothing found. Use Add new to put it on the list.</p>';
+    const bare = xs.filter(([k]) => !seen(k)), only = ui.state === 'nophoto' && bare.length; if (only) xs.splice(0, xs.length, ...bare);
+    $('#items').innerHTML = (bare.length ? `<div class="tags states" role="group" aria-label="Photos"><button data-do="state" data-k="" aria-pressed="${!only}">All</button><button data-do="state" data-k="nophoto" aria-pressed="${!!only}">No photo<small>${bare.length}</small></button></div>` : '') + (P.GROUPS.map(g => { const in_ = xs.filter(([, m]) => m.group === g).sort((a, b) => a[1].en.localeCompare(b[1].en)); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(([k, m]) => { const n = by.has(k) ? by.get(k).ids.length : 0; return `<div class="sk it">${picOrAdd(k, m.en)}<button data-do="item" data-k="${esc(k)}"><span><b>${esc(m.en)}</b><small lang="nl">${esc(m.nl || 'Dutch name missing')}</small></span><span class="n">${n ? n + (n === 1 ? ' recipe' : ' recipes') : ''}</span></button></div>`; }).join('')}</div></section>` : ''; }).join('') || '<p>Nothing found. Use Add new to put it on the list.</p>');
   }
 
   function shelfItems() {
     const q = T.norm(ui.iq), box = $('#items');
     if (!db.stock) { box.innerHTML = '<p>The database needs the update from Claude first (the SQL file in the chat). Your recipes keep working.</p>'; return; }
     if (!db.stock.length) { box.innerHTML = '<p>Nothing here yet. Use Add new, or open a recipe and tap what you have.</p>'; return; }
-    const is = (s, k) => k === 'frozen' ? !!s.frozen && s.status !== 'out' : s.status === k, n = k => db.stock.filter(s => is(s, k)).length; if (ui.state && !n(ui.state)) ui.state = '';
+    const is = (s, k) => k === 'nophoto' ? !seen(itemKey(s.counts) || stockKey(s), stockKey(s)) : k === 'frozen' ? !!s.frozen && s.status !== 'out' : s.status === k, n = k => db.stock.filter(s => is(s, k)).length; if (ui.state && !n(ui.state)) ui.state = '';
     const xs = db.stock.filter(s => (!ui.state || is(s, ui.state)) && (!q || q.split(' ').every(w => hits(T.norm([s.en, s.nl, s.brand].join(' ')), w))));
-    box.innerHTML = `<div class="tags states" role="group" aria-label="Status">${['', 'frozen', 'low', 'out', 'check'].filter(k => !k || n(k)).map(k => `<button data-do="state" data-k="${k}" aria-pressed="${ui.state === k}">${k === 'frozen' ? 'Freezer' : k ? STATUS[k] : 'All'}<small>${k ? n(k) : db.stock.length}</small></button>`).join('')}</div>` +
+    box.innerHTML = `<div class="tags states" role="group" aria-label="Status">${['', 'frozen', 'low', 'out', 'check', 'nophoto'].filter(k => !k || n(k)).map(k => `<button data-do="state" data-k="${k}" aria-pressed="${ui.state === k}">${k === 'nophoto' ? 'No photo' : k === 'frozen' ? 'Freezer' : k ? STATUS[k] : 'All'}<small>${k ? n(k) : db.stock.length}</small></button>`).join('')}</div>` +
       (P.GROUPS.map(g => { const in_ = xs.filter(s => (P.GROUPS.includes(s.grp) ? s.grp : 'Other') === g).sort((a, b) => a.en.localeCompare(b.en)); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(stockRow).join('')}</div></section>` : ''; }).join('') || '<p>Nothing found. Use Add new to put it on the list.</p>');
   }
 
@@ -453,7 +469,7 @@
   }
   function grocMenu(o) {
     const act = async f => { try { await f(); await lists(); again(); } catch (e) { fail(e); } };
-    sheet(`<h2>${esc(o.en || o.nl)}</h2>${o.lines.length ? `<ul class="from">${o.lines.map(l => `<li>${esc(l.text)}<small>${esc(l.title)}</small></li>`).join('')}</ul>` : ''}${Foods.instead(o.key).length ? `<p><b>Or buy instead:</b> ${Foods.instead(o.key).slice(0, 4).map(x => esc(x.en.toLowerCase() + (x.note ? ' (' + x.note + ')' : ''))).join(', ')}.</p>` : ''}<a class="btn second" href="https://www.ah.nl/zoeken?query=${encodeURIComponent(o.nl || o.en)}" target="_blank" rel="noopener noreferrer">Find at Albert Heijn</a>${o.known ? '<button class="btn second" data-a="have">We have this at home</button>' : ''}${db.usuals ? `<button class="btn second" data-a="usual">${db.usuals.some(u => u.key === o.key) ? 'Remove from our usuals' : 'Add to our usuals'}</button>` : ''}<button class="btn second" data-a="hide">Not this time</button><button class="btn plain" data-a="">Close</button>`, (b, d) => {
+    sheet(`<h2>${esc(o.en || o.nl)}</h2>${o.lines.length ? `<ul class="from">${o.lines.map(l => `<li>${esc(l.text)}<small>${esc(l.title)}</small></li>`).join('')}</ul>` : ''}${Foods.instead(o.key).length ? `<p><b>Or buy instead:</b> ${Foods.instead(o.key).slice(0, 4).map(x => esc(x.en.toLowerCase() + (x.note ? ' (' + x.note + ')' : ''))).join(', ')}.</p>` : ''}<a class="btn second" href="https://www.ah.nl/zoeken?query=${encodeURIComponent(o.nl || o.en)}" target="_blank" rel="noopener noreferrer">Find at Albert Heijn</a>${shopsOf(o.key).length ? `<ul class="shoplist">${shopRows(o.key)}</ul>` : ''}${db.foods ? snap(packOf(o) || o.key, o.en || o.nl, false, seen(o.key, packOf(o)) ? 'Use my own photo' : 'Add a photo') : ''}${o.known ? '<button class="btn second" data-a="have">We have this at home</button>' : ''}${db.usuals ? `<button class="btn second" data-a="usual">${db.usuals.some(u => u.key === o.key) ? 'Remove from our usuals' : 'Add to our usuals'}</button>` : ''}<button class="btn second" data-a="hide">Not this time</button><button class="btn plain" data-a="">Close</button>`, (b, d) => {
       d.close(); const a = b.dataset.a;
       if (a === 'have') act(async () => { const old = db.stock.find(s => s.id === o.stock) || db.stock.find(s => itemKey(s.counts) === o.key); await S.stockSave(old ? { id: old.id, status: 'in' } : { en: o.en, nl: o.nl, grp: P.GROUPS.includes(o.grp) ? o.grp : 'Other', status: 'in', counts: o.key }); await S.groceriesDrop([o.key]); });
       if (a === 'usual') { const has = db.usuals.some(u => u.key === o.key); act(async () => { if (has) await S.usualDrop(o.key); else await S.usualSave([{ ...setRow(o, {}), en: o.en || o.nl, times: 1 }]); toast((o.en || o.nl) + (has ? ' removed from' : ' added to') + ' our usuals'); }); }
@@ -582,7 +598,7 @@
     if (x.id === 'pack' && x.files[0]) { openPack(x.files[0]).catch(fail); return; }
     if (x.dataset.stat) { const s = db.stock.find(y => y.id === x.dataset.stat), was = s.status, now = x.value; s.status = now; shelf_ = null; items(); S.stockSave({ id: s.id, status: now }).then(() => toast(s.en + ': ' + STATUS[now])).catch(e => { s.status = was; shelf_ = null; if (top().v === 'pantry') items(); fail(e); }); return; }
     if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
-    if (x.id === 'foodphoto') { const file = x.files[0], k = x.dataset.k; if (file) (async () => { toast('Saving the photo…'); const o = db.foods.find(y => y.key === k), p = await S.addPhoto(file); await S.foodPhoto(k, p); if (o) drop([o.photo_path]); await reload(); again(); toast('Photo saved'); })().catch(fail); return; }
+    if (x.dataset.food) { takeFood(x).catch(fail).finally(() => { x.value = ''; }); return; }
     if (x.dataset.kin) { ui.pack.sort = x.checked; again(); return; }
     if (x.dataset.gone) { ui.pack.gone[x.checked ? 'add' : 'delete'](x.dataset.gone); again(); return; }
     if (x.dataset.pack) { ui.pack.picked[x.checked ? 'add' : 'delete'](+x.dataset.pack); again(); return; }
@@ -659,7 +675,7 @@
   }
 
   async function backup() {
-    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [], ah_products: db.ah || [], usuals: db.usuals || [], meals: db.meals || [], books: db.books || [], book_recipes: db.inBook || [], diary: db.diary || [], votes: db.votes || [], ingredient_photos: db.foods || [] }, null, 1);
+    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [], ah_products: db.ah || [], usuals: db.usuals || [], meals: db.meals || [], books: db.books || [], book_recipes: db.inBook || [], diary: db.diary || [], votes: db.votes || [], ingredient_photos: db.foods || [], shop_links: db.shops || [] }, null, 1);
     const file = new File([data], 'recipes-backup.json', { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -693,12 +709,14 @@
       await navigator.clipboard.writeText(text); toast('Copied the list in Dutch');
     },
     addnew: () => ui.shelf === 'home' ? (db.stock ? go('stockitem', { id: '', name: (P.exact(ui.iq) || { en: '' }).en }) : toast('The database needs the update from Claude first.', true)) : go('item', { k: '' }), stockitem: b => go('stockitem', { id: b.dataset.id }),
+    unshop: async b => { const { k, id } = b.dataset; if (id) await S.shopDrop(id); else await S.ahDrop(k); await lists(); again(); toast('Link removed'); },
     swapfill: b => { const f = b.closest('form').elements.swap; f.value = b.dataset.v; f.focus({ preventScroll: true }); toast('Tap Save to keep it'); },
-    foodnophoto: async b => { const o = db.foods.find(x => x.key === b.dataset.k); await S.foodPhoto(b.dataset.k, null); if (o) drop([o.photo_path]); await reload(); again(); },
+    foodnophoto: async b => { const o = db.foods.find(x => x.key === b.dataset.k); await S.foodPhoto(b.dataset.k, null); if (o) drop([o.photo_path]); await lists(); again(); },
     state: b => { ui.state = b.dataset.k; items(); },
     stockdrop: async () => { const s = db.stock.find(x => x.id === top().id); if (!(await ask('Remove from the list?', s.en + ' will no longer be on the home list.', 'Remove', 'Keep it'))) return; await S.stockDrop(s.id); await reload(); toast('Removed ' + s.en); return back(); },
     gotit: async b => { const k = b.dataset.k, m = usage().by.get(k).item, old = db.stock.find(s => itemKey(s.counts) === k); await S.stockSave(old ? { id: old.id, status: 'in' } : { en: m.en, nl: m.nl || '', grp: P.GROUPS.includes(m.group) ? m.group : 'Other', status: 'in', counts: k }); await reload(); again(); toast(m.en + (old ? ' is in stock again' : ' is now on the home list')); const n = $('.need button'); if (n) n.focus({ preventScroll: true }); },
     shelf: b => { ui.shelf = b.dataset.k; $$('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); items(); scrollTo(0, 0); },
+    slide: b => { const t = $('.track', b.closest('.rail')); setTimeout(() => t.scrollBy({ left: +b.dataset.d * t.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 0); },
     main: b => { const k = b.dataset.k, on = ui.f.main; ui.f.main = on.includes(k) ? on.filter(x => x !== k) : [...on, k]; list(); const x = $(`.with [data-k="${k}"]`); if (x) x.focus({ preventScroll: true }); },
     filters, cat: b => { ui.f.cat = b.dataset.v; const x = $('#cats').scrollLeft; list(); $('#cats').scrollLeft = x; },
     unpill: b => { const { k, v } = b.dataset; if (k === 'has' || k === 'not' || k === 'main') ui.f[k] = ui.f[k].filter(x => x !== v); else ui.f[k] = k === 'max' || k === 'min' ? 0 : ''; list(); },
@@ -855,6 +873,13 @@
     },
     paste: async () => { const r = T.recipe($('#pasted').value); const d = { ...blank(), ...r, source: r.source_url ? 'web' : 'text' }; d.steps = r.steps.map(s => ({ text: s.text })); delete d.lang; delete d.image; if (!r.ingredients.length) d.warn = 'No ingredients were found. Check the notes and method below.'; openDraft(d); dirty = true; },
     recipe: saveDraft,
+    shop: async f => {
+      const text = f.elements.link.value.trim(), k = f.dataset.k; if (!text) return; const x = window.Groceries.shopLink(text);
+      if (!x) { toast('This is not a link. It should start with https://', true); return; }
+      if (x.ah) { if (!db.ah) throw new Error(NEED_SQL); await S.ahSave({ key: k, product_id: x.ah.id, name: (x.name || x.ah.name).slice(0, 120) }); }
+      else { if (!db.shops) throw new Error(NEED_SQL); await S.shopSave({ key: k, url: x.url, shop: x.shop, name: x.name }); }
+      await lists(); again(); toast('Saved: ' + x.shop + (x.ah ? '. It also goes in the AH basket.' : ''));
+    },
     grocery: async f => {
       const line = f.elements.line.value.trim(); if (!line) return;
       const i = T.ingredient(line), m = P.exact(i.en) || P.exact(i.nl), en = m ? m.en : i.en || i.nl || line, nl = m ? m.nl : i.nl || '', key = (m ? m.en : en).trim().toLowerCase().slice(0, 120);
@@ -866,7 +891,9 @@
       const x = { en, nl: v('nl') || T.toDutch(en), brand: v('brand'), grp: v('grp'), status: f.elements.status.value, note: v('note'), counts: itemKey(v('counts') || en), swap: itemKey(v('swap')) };
       const m = P.exact(x.counts); if (m && x.grp === 'Other') x.grp = m.group;
       if (f.elements.frozen) x.frozen = f.elements.frozen.checked;
-      if (f.dataset.id) x.id = f.dataset.id; await S.stockSave(x); await reload(); ui.shelf = 'home'; toast('Saved ' + en); return back();
+      if (f.dataset.id) x.id = f.dataset.id; const was = x.id && db.stock.find(s => s.id === x.id); await S.stockSave(x);
+      const pic = was && stockKey(was) !== stockKey(x) && (db.foods || []).find(y => y.key === stockKey(was)); if (pic) { await S.foodPhoto(stockKey(x), pic.photo_path); await S.foodPhoto(pic.key, null); } // the photo moves along with a new name
+      await reload(); ui.shelf = 'home'; toast('Saved ' + en); return back();
     },
     item: async f => {
       const k = f.dataset.k, en = k || T.norm(f.elements.en.value), nl = f.elements.nl.value.trim(), same = f.elements.same ? f.elements.same.value.toLowerCase() : '';

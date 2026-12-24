@@ -58,7 +58,18 @@
     const name = (m[2] || '').replace(/-/g, ' ').replace(/^ah\b/i, 'AH').trim();
     return { id: +m[1], name: name && name[0].toUpperCase() + name.slice(1) };
   }
+  // A pasted link of any shop, also as "[title](link)" or a title followed by the link -> { url, name, shop }
+  const SHOPS = { 'ah.nl': 'Albert Heijn', 'jumbo.com': 'Jumbo', 'plus.nl': 'PLUS', 'dirk.nl': 'Dirk', 'lidl.nl': 'Lidl', 'aldi.nl': 'ALDI', 'hoogvliet.com': 'Hoogvliet', 'coop.nl': 'Coop', 'spar.nl': 'SPAR', 'ekoplaza.nl': 'Ekoplaza', 'odin.nl': 'Odin', 'picnic.app': 'Picnic', 'sligro.nl': 'Sligro', 'hanos.nl': 'HANOS', 'makro.nl': 'Makro', 'amazingoriental.com': 'Amazing Oriental', 'tjinstoko.eu': "Tjin's Toko", 'bol.com': 'bol', 'amazon.nl': 'Amazon', 'action.com': 'Action', 'hema.nl': 'HEMA', 'ikea.com': 'IKEA', 'kruidvat.nl': 'Kruidvat', 'hollandandbarrett.nl': 'Holland & Barrett' };
+  function shopLink(text) {
+    const s = String(text || '').trim(), md = s.match(/\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/), raw = md ? md[2] : (s.match(/https?:\/\/[^\s<>"]+/) || [])[0]; if (!raw) return null;
+    let u; try { u = new URL(raw); } catch (e) { return null; } if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.') || u.username) return null;
+    for (const k of [...u.searchParams.keys()]) if (/^(utm_|gclid|fbclid|msclkid|gad_|srsltid)/i.test(k)) u.searchParams.delete(k);
+    const host = u.hostname.replace(/^www\./, ''), dom = Object.keys(SHOPS).find(d => host === d || host.endsWith('.' + d)), shop = dom ? SHOPS[dom] : host;
+    let name = (md ? md[1] : s.replace(raw, '')).replace(/\s+/g, ' ').trim().split(/\s+[|–—]\s+/)[0].replace(/\s+(?:bestellen|kopen|online)$/i, '').trim();
+    if (!name) { try { name = decodeURIComponent(u.pathname.split('/').filter(x => /[a-z]{3}/i.test(x) && !/^wi\d+$/.test(x)).pop() || ''); } catch (e) { name = ''; } name = name.replace(/\.(html?|php|aspx)$/i, '').replace(/[-_+]+/g, ' ').replace(/\b\d{5,}\b/g, '').trim(); }
+    name = name.replace(/^ah\b/i, 'AH'); return { url: u.href.slice(0, 2000), shop: shop.slice(0, 80), name: (name ? name[0].toUpperCase() + name.slice(1) : '').slice(0, 160), ah: dom === 'ah.nl' ? product(u.href) : null };
+  }
   // AH takes at most 25 products in one link.
   function baskets(xs) { const by = new Map(), out = []; for (const x of xs) if (x.n > 0) by.set(x.id, (by.get(x.id) || 0) + x.n); const all = [...by]; for (let i = 0; i < all.length; i += 25) out.push({ n: Math.min(25, all.length - i), url: 'https://www.ah.nl/mijnlijst/add-multiple?' + all.slice(i, i + 25).map(([id, n]) => 'p=' + id + ':' + n).join('&') }); return out; }
-  root.Groceries = { build, total, product, baskets, CUP };
+  root.Groceries = { shopLink, build, total, product, baskets, CUP };
 })(typeof window === 'undefined' ? globalThis : window);
