@@ -241,7 +241,8 @@
       return bar('Import a recipe file') + `<main class="page">${!k ? `<p>Choose the recipe file that Claude made from your OneNote export.</p><label class="btn file">${icon('box')}Choose the file<input type="file" id="pack" accept=".json,application/json"></label>` : `
         <fieldset><legend>Whose recipes are these?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#111111']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="packowner" value="${esc(v)}" ${k.owner === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
         <div><div class="row"><b>${n} of ${k.recipes.length} selected</b><button class="link" data-do="packall">${n ? 'Select none' : 'Select all new'}</button></div><div class="picks">${k.recipes.map((r, i) => `<label><input type="checkbox" data-pack="${i}" ${k.picked.has(i) ? 'checked' : ''}><span>${esc(r.title)}<small>${esc([r.category, r.ingredients.length ? r.ingredients.filter(x => !x.head).length + ' ingredients' : r.video_url ? 'video only' : 'link only'].filter(Boolean).join(', '))}</small></span>${k.have.has(r.onenote_id) ? '<small>Already added</small>' : ''}</label>`).join('')}</div></div>
-        <div class="dock"><button class="btn" data-do="unpack" ${n ? '' : 'disabled'}>${n ? 'Import ' + n + (n === 1 ? ' recipe' : ' recipes') : 'Select a recipe'}</button></div>`}</main>`;
+        ${k.old.length ? `<div><div class="row"><b>Old pages to remove</b></div><p class="muted">The recipes above replace these. Removing them cannot be undone. Clear the tick to keep one.</p><div class="picks">${k.old.map(x => `<label><input type="checkbox" data-gone="${esc(x.r.id)}" ${k.gone.has(x.r.id) ? 'checked' : ''}><span>${esc(x.r.title)}${score(x.r.id) ? '<small>Has a rating, which goes too</small>' : ''}</span></label>`).join('')}</div></div>` : ''}
+        <div class="dock"><button class="btn" data-do="unpack" ${n || k.gone.size ? '' : 'disabled'}>${n ? 'Import ' + n + (n === 1 ? ' recipe' : ' recipes') + (k.gone.size ? ', remove ' + k.gone.size : '') : k.gone.size ? 'Remove ' + k.gone.size + (k.gone.size === 1 ? ' old page' : ' old pages') : 'Select a recipe'}</button></div>`}</main>`;
     },
 
     recipe: ({ id }) => {
@@ -481,12 +482,13 @@
       ingredients: (r.ingredients || []).map(i => 'head' in i ? { head: str(i.head, 200) } : { amount: str(i.amount, 40), unit: str(i.unit, 20), en: str(i.en, 200), nl: str(i.nl, 200), note: str(i.note, 400) }),
       steps: (r.steps || []).map(s => ({ text: str(s.text, 5000), pic: s.pic })), notes: str(r.notes, 20000), source: 'onenote', source_url: safeUrl(str(r.source_url, 2000)), video_url: yt ? 'https://youtu.be/' + yt.id : '', onenote_id: str(r.import_id, 200) || null, pic: r.pic }; });
     const have = new Set(db.recipes.map(r => r.onenote_id).filter(Boolean));
-    ui.pack = { recipes, photos: j.photos || {}, have, owner: S.me, picked: new Set(recipes.map((r, i) => i).filter(i => !have.has(recipes[i].onenote_id))) };
+    const old = (Array.isArray(j.replaces) ? j.replaces : []).map(x => ({ r: db.recipes.find(r => r.onenote_id && r.onenote_id === x.id), by: x.by || [] })).filter(x => x.r && x.by.length);
+    ui.pack = { recipes, old, gone: new Set(old.map(x => x.r.id)), photos: j.photos || {}, have, owner: S.me, picked: new Set(recipes.map((r, i) => i).filter(i => !have.has(recipes[i].onenote_id))) };
     render(); scrollTo(0, 0);
   }
   async function unpack() {
     const k = ui.pack, todo = [...k.picked].filter(i => !k.have.has(k.recipes[i].onenote_id)).map(i => k.recipes[i]), all = todo.length, failed = []; let done = 0, why = '';
-    if (!all) { toast('These recipes are already in the app.'); return; }
+    if (!all && !k.gone.size) { toast('These recipes are already in the app.'); return; }
     dirty = true; const box = $('.dock');
     const show = () => { box.innerHTML = `<div class="going" role="status"><b>${done} of ${all} imported</b><i><span style="width:${Math.round(done / all * 100)}%"></span></i></div>`; }; show();
     const blob = async name => { const u = k.photos[name]; if (!/^data:image\/(jpeg|png|webp);base64,/.test(u || '')) return null; const b = atob(u.slice(u.indexOf(',') + 1)), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new Blob([a], { type: 'image/jpeg' }); };
@@ -502,8 +504,12 @@
     } };
     await Promise.all([work(), work(), work()]);
     dirty = false; await reload();
+    // An old page goes only when every recipe that replaces it is really there.
+    const there = new Set(db.recipes.map(r => r.onenote_id)); let gone = 0, kept = 0;
+    for (const x of k.old.filter(x => k.gone.has(x.r.id))) { if (!x.by.every(i => there.has(i))) { kept++; continue; } try { await S.remove(x.r.id); drop(photosOf(x.r)); gone++; } catch (e) { console.error(x.r.title, e); kept++; } }
+    if (gone) await reload();
     if (failed.length) { ui.pack = null; stack = [{ v: 'home' }]; render(); throw new Error(done + ' imported. ' + (/update from Claude/.test(why) ? why : failed.length + ' did not work: ' + failed.slice(0, 3).join(', ') + '. Import the file again to add only those. (' + why + ')')); }
-    ui.pack = null; home(); toast('Imported ' + done + (done === 1 ? ' recipe' : ' recipes'));
+    ui.pack = null; home(); toast([done && 'Imported ' + done + (done === 1 ? ' recipe' : ' recipes'), gone && 'removed ' + gone + (gone === 1 ? ' old page' : ' old pages'), kept && 'kept ' + kept + ' because not all new recipes were added'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()));
   }
 
   // ---------- editing ----------
@@ -542,6 +548,7 @@
     if (x.id === 'pack' && x.files[0]) { openPack(x.files[0]).catch(fail); return; }
     if (x.dataset.stat) { const s = db.stock.find(y => y.id === x.dataset.stat), was = s.status, now = x.value; s.status = now; shelf_ = null; items(); S.stockSave({ id: s.id, status: now }).then(() => toast(s.en + ': ' + STATUS[now])).catch(e => { s.status = was; shelf_ = null; if (top().v === 'pantry') items(); fail(e); }); return; }
     if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
+    if (x.dataset.gone) { ui.pack.gone[x.checked ? 'add' : 'delete'](x.dataset.gone); again(); return; }
     if (x.dataset.pack) { ui.pack.picked[x.checked ? 'add' : 'delete'](+x.dataset.pack); again(); return; }
     if (x.id === 'sort') { ui.sort = x.value; ui.luck = Math.floor(Math.random() * 1e9); kept('sort', x.value); list(); }
     if (x.id === 'section') { ui.section = x.value; ui.pages = null; ui.picked = new Set(); render(); if (x.value) loadPages(); }
