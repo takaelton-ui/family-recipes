@@ -42,3 +42,9 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - The label printer has no sign-in, so unticking it only takes it out of the menu. Pages in Claude are shared in Claude itself.
 - Private links are added to `public.family_apps` in the SQL Editor, never in this public folder.
 - New migrations: use `private.can_use('app id')` in policies. `private.is_member()` means "may use Our Recipes".
+
+## Family home page
+
+- `home/` is the front door: today (dinner, groceries, loans due, game for tonight), one search over recipes, stock, books and games, and the apps this person may use. Needs `supabase/012_family_home.sql` for the game of the evening.
+- Links into the apps: `/family-recipes/?open=recipe.<id>`, `stock.<id>`, `groceries` or `week`; `/family-recipes/library/?item=<id>` or `?shelf=<id>`. With `&from=home`, Back returns to the home page.
+- `FamilyApps.label([{ a, b, place, qr }])` in `apps.js` makes a link that opens the label printer with those labels ready.

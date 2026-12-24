@@ -351,10 +351,17 @@ async function savePicks() {
 }
 
 /* ---- settings ---- */
+// One shelf, also opened by the QR code on its label.
+const shelfLabel = s => FamilyApps.label([{a: s.name, place: 'Shelves', qr: location.origin + '/family-recipes/library/?shelf=' + s.id}]);
+function drawShelf(id) {
+  const s = shelves().find(x => x.id === id); if (!s) { app.innerHTML = bar('Shelf') + '<main class="page"><p>This shelf was removed.</p></main>'; return; }
+  const l = books.filter(b => b.shelf === id && !b.want).sort(order);
+  app.innerHTML = bar(s.name) + `<main class="page"><div><p class="soft" style="padding-bottom:10px">${l.length ? `${l.length} ${l.length === 1 ? 'title' : 'titles'}` : 'Nothing on this shelf yet. Open a book or game, tap Edit and choose this shelf.'}</p>${l.map(line).join('')}</div>${window.FamilyApps?.label && FamilyApps.may('labels') ? `<a class="btn second" style="text-decoration:none" href="${h(shelfLabel(s))}">Print a label with a QR code</a><p class="soft">Scan the code on the shelf with your phone’s camera to see this list.</p>` : ''}</main>`;
+}
 function drawSettings() {
   const n = id => books.filter(b => b.shelf === id && !b.want).length;
-  app.innerHTML = bar('Shelves and settings') + `<main class="page"><section><h2>Shelves</h2><p class="soft">For example “Living room, top left”. Change a name by typing over it.</p>${shelves().map((s, i) => `<div class="row" style="padding-top:10px"><input id="s${i}" data-s="${h(s.id)}" value="${h(s.name)}" aria-label="Shelf name" maxlength="60"><span class="soft" style="flex:none">${n(s.id)}</span><button class="link" data-a="dropshelf" data-id="${h(s.id)}">Remove</button></div>`).join('')}
-  <form class="row" id="newshelf" style="padding-top:10px"><input id="ns" placeholder="New shelf" aria-label="New shelf" maxlength="60" required><button class="btn" style="width:auto">Add</button></form>${shelves().length ? `<p style="padding-top:12px">Want the names on the shelves? Print them with the <a href="/home-label-printer/">Home label printer</a>.</p>` : ''}</section>
+  app.innerHTML = bar('Shelves and settings') + `<main class="page"><section><h2>Shelves</h2><p class="soft">For example “Living room, top left”. Change a name by typing over it.</p>${shelves().map((s, i) => `<div class="row" style="padding-top:10px"><input id="s${i}" data-s="${h(s.id)}" value="${h(s.name)}" aria-label="Shelf name" maxlength="60"><span class="soft" style="flex:none">${n(s.id)}</span><button class="link" data-a="shelf" data-id="${h(s.id)}" aria-label="Open ${h(s.name)}">Open</button><button class="link" data-a="dropshelf" data-id="${h(s.id)}">Remove</button></div>`).join('')}
+  <form class="row" id="newshelf" style="padding-top:10px"><input id="ns" placeholder="New shelf" aria-label="New shelf" maxlength="60" required><button class="btn" style="width:auto">Add</button></form>${shelves().length ? `<p style="padding-top:12px">Open a shelf to print its label. The QR code on it shows what stands there.</p>` : ''}</section>
   <section><h2>Book details from the web</h2><p class="soft">${gaps().length ? `${gaps().length} ${gaps().length === 1 ? 'book has' : 'books have'} something missing: publisher, year, pages, ISBN, cover, full summary or author. What you filled in yourself stays as it is.` : 'Everything that could be found has been filled in.'}</p>${hunt ? `<p role="status" id="hunt">${h(hunt.t)}</p><button class="btn second" data-a="nohunt">Stop</button>` : S.older ? '<p>Run the newest library-setup.sql in Supabase first.</p>' : books.some(lacks) ? `<button class="btn second" data-a="hunt" style="margin-top:10px">${gaps().length ? 'Look for what is missing' : 'Look again'}</button>` : ''}</section>
   <section><h2 style="margin-bottom:10px">Backup</h2><button class="btn second" data-a="csv">Save the library as a spreadsheet file</button></section>
   <section><p class="soft">Signed in as ${h(nameOf(S.me))}. This is the same sign-in as Our Recipes.</p><button class="btn plain" data-a="signout">Sign out</button></section></main>`;
@@ -394,11 +401,12 @@ async function csv() {
 /* ---- moving around ---- */
 function draw() {
   const t = top(); if (!t) return drawHome();
-  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else { stack = []; drawHome(); }
+  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else { stack = []; drawHome(); }
 }
 let homeY = 0;
 const go = s => { if (!stack.length) homeY = scrollY; lending = false; stack.push(s); draw(); scrollTo(0, 0); };
-const back = () => { const t = stack.pop(); lending = false; if (t?.v === 'edit') { draft = null; } if (t?.v === 'review') picks = null; draw(); scrollTo(0, stack.length ? 0 : homeY); };
+let homeward = false;                                        // opened from the family home page, so Back goes there again
+const back = () => { if (homeward && stack.length === 1) { location.href = '/family-recipes/home/'; return; } const t = stack.pop(); lending = false; if (t?.v === 'edit') { draft = null; } if (t?.v === 'review') picks = null; draw(); scrollTo(0, stack.length ? 0 : homeY); };
 function askShelf(sel, set) {                                 // "New shelf…" turns the list into a field
   const box = document.createElement('div'); box.className = 'row'; box.innerHTML = '<input id="quick" placeholder="Name of the shelf" aria-label="Name of the new shelf" maxlength="60"><button type="button" class="link">Add</button>'; sel.replaceWith(box);
   const inp = $('input', box), done = async () => { const name = clean(inp.value, 60); let id = ''; if (name) { const had = shelves().find(s => fold(s.name) === fold(name)); id = had?.id || newId(); if (!had && !await save(() => S.shelf({id, name, sort: shelves().length}))) return; } set(id); sel.innerHTML = shelfOpts(id); box.replaceWith(sel); };
@@ -422,6 +430,7 @@ const does = {
   status: d => mark(byId(top().id), {s: d.v}),
   rate: d => { const b = byId(top().id), r = b.readers?.[S.me] || {}, n = +d.n; mark(b, {s: 'read', r: r.r === n ? 0 : n}); },
   remove: async () => { const id = top().id; if (await save(() => S.hide(id, true))) { back(); toast('Removed', 'Undo', () => save(() => S.hide(id, false))); } },
+  shelf: d => go({v: 'shelf', id: d.id}),
   dropshelf: async d => { const x = shelves().find(s => s.id === d.id), sort = shelves().indexOf(x); if (await save(() => S.hideShelf(d.id))) { drawSettings(); toast('Shelf removed. Everything on it is kept.', 'Undo', async () => { if (await save(() => S.shelf({...x, sort}))) draw(); }); } },
   csv,
   lookup: async (d, el) => {
@@ -491,9 +500,12 @@ async function refresh() {
   books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors}; ready = true; changed();
 }
 const door = inner => { app.innerHTML = `<header class="top"><div class="wrap row" style="display:flex"><h1>Our Library</h1>${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${FamilyApps.icon}</button>` : ''}</div></header><main class="page">${inner}</main>`; };
+// Links from the family home page and from shelf labels: ?item=<id> or ?shelf=<id>
+let wanted = null; try { const p = new URLSearchParams(location.search), id = p.get('item') || p.get('shelf') || ''; if (/^[\w-]{1,60}$/.test(id)) { wanted = {v: p.has('item') ? 'book' : 'shelf', id, from: p.get('from') === 'home'}; history.replaceState(null, '', location.pathname); } } catch { /* a normal start */ }
 async function enter() {
   try { await refresh(); } catch (e) { door(`<h2>${e.need ? 'Almost there' : 'Could not load'}</h2><p>${h(e.message)}</p><button class="btn" onclick="location.reload()">Try again</button>`); return; }
   if (!people().some(p => p.id === S.me)) { door('<h2>No access yet</h2><p>You are signed in, but this account may not use Our Library. The person who manages the family can change that.</p><button class="btn second" data-a="signout">Sign out</button>'); return; }
+  if (wanted) { const {from, ...w} = wanted; wanted = null; if (w.v === 'book' && !byId(w.id)) toast('This item is no longer there.'); else { stack = [w]; homeward = from; } }
   draw();
 }
 (async () => {

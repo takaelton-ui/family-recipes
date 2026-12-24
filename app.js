@@ -162,11 +162,13 @@
     if (dirty && !(await ask('Leave without saving?', 'Your changes to this recipe will be lost.', 'Leave', 'Keep editing'))) return false;
     dirty = false; return true;
   }
+  let homeward = false; // opened from the family home page, so Back goes there again
   async function back(n) {
     if (stack.length < 2 || !(await leave())) return;
+    if (homeward && stack.length - (n || 1) <= 1) { location.href = '/family-recipes/home/'; return; }
     stack.length = Math.max(1, stack.length - (n || 1)); render('b'); scrollTo(0, top().y || 0); awake();
   }
-  function home() { dirty = false; stack = [{ v: 'home' }]; render(); scrollTo(0, 0); }
+  function home() { homeward = false; dirty = false; stack = [{ v: 'home' }]; render(); scrollTo(0, 0); }
   addEventListener('popstate', () => { if (stack.length > 1) { try { history.pushState(stack.length, ''); } catch (e) { /* preview */ } if (!$('dialog')) back(); } });
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
@@ -262,7 +264,7 @@
       const s = (db.stock || []).find(x => x.id === id) || { en: name || '', nl: name ? T.toDutch(name) : '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '' };
       if (id && !s.id) return bar('Ingredient') + '<main class="page"><p>This item was removed.</p></main>';
       const all = P.all().map(x => x.en).sort((a, b) => a.localeCompare(b)), show = v => v ? (P.exact(v) || { en: v }).en : '', ks = s.id ? [itemKey(s.counts), itemKey(s.swap)] : [], rs = [...new Set(ks.flatMap(k => (usage().by.get(k) || { ids: [] }).ids))].map(i => db.recipes.find(r => r.id === i));
-      return bar(s.en || 'New at home') + `<main class="page wide">${s.en ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">What can replace it</button></div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
+      return bar(s.en || 'New at home') + `<main class="page wide">${s.en ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">What can replace it</button>${s.id && window.FamilyApps && window.FamilyApps.label && window.FamilyApps.may('labels') ? `<a class="link" style="text-decoration:none" href="${esc(window.FamilyApps.label([{ a: s.en }]))}">Print a label</a>` : ''}</div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
         <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" required></label><div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>
         <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <label>In recipes this is<input name="counts" list="master" maxlength="120" value="${esc(show(s.counts))}" placeholder="Same as the name"></label><label>Can also replace<input name="swap" list="master" maxlength="120" value="${esc(show(s.swap))}" placeholder="Nothing"></label>${(xs => xs.length ? `<div class="hints"><small>Suggestions</small><div class="tags">${xs.map(x => `<button type="button" data-do="swapfill" data-v="${esc(x.en)}">${esc(x.en)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</button>`).join('')}</div></div>` : '')(Foods.standsIn(itemKey(s.counts) || s.en).slice(0, 6))}<datalist id="master">${all.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
@@ -915,7 +917,17 @@
 
   // The Share button on the iPhone opens this app with ?add=the link. You still tap the button to fetch it.
   let sentLink = ''; try { const m = decodeURIComponent(new URLSearchParams(location.search).get('add') || '').match(/https?:\/\/\S+/); if (new URLSearchParams(location.search).has('add')) { sentLink = m ? m[0].slice(0, 2000) : ''; history.replaceState(null, '', location.pathname); } } catch (e) { /* not a usable link */ }
-  async function enter() { await reload(); stack = [{ v: S.demo || member(S.me) ? 'home' : 'stranger' }]; render(); if (sentLink && top().v === 'home') { go('web'); if ($('#link')) $('#link').value = sentLink; sentLink = ''; } if (member(S.me)) F.resumeOven(); }
+  // Links from the family home page: ?open=recipe.<id>, stock.<id>, groceries or week
+  const wanted = (() => { try { const p = new URLSearchParams(location.search), o = /^(recipe|stock)\.([\w-]{1,60})$|^(groceries|week)$/.exec(p.get('open') || ''); if (!p.has('open')) return null; const from = p.get('from') === 'home'; history.replaceState(null, '', location.pathname); return o && { v: o[1] || o[3], id: o[2], from }; } catch (e) { return null; } })();
+  let opened = false;
+  function openWanted() {
+    if (!wanted || opened || top().v !== 'home') return; opened = true; const { v, id } = wanted;
+    if (v === 'recipe') { if (!db.recipes.some(r => r.id === id)) return toast('This recipe is no longer there.', true); go('recipe', { id }); }
+    else if (v === 'stock') { if (!(db.stock || []).some(s => s.id === id)) return toast('This ingredient is no longer on the list.', true); go('stockitem', { id }); }
+    else acts[v]();
+    homeward = wanted.from;
+  }
+  async function enter() { await reload(); stack = [{ v: S.demo || member(S.me) ? 'home' : 'stranger' }]; render(); openWanted(); if (sentLink && top().v === 'home') { go('web'); if ($('#link')) $('#link').value = sentLink; sentLink = ''; } if (member(S.me)) F.resumeOven(); }
   (async () => {
     let backFromMs = false;
     try { backFromMs = await ON.start(); } catch (e) { fail(e); }
