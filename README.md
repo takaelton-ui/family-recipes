@@ -11,6 +11,7 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `icons.js` holds the icons (Phosphor, MIT) and shows one for recipes without a photo
 - `app.js` and `style.css` hold the screens
 - `supabase/003_stock.sql` adds the list of what is at home, with a status per product
+- `supabase/011_nutrition.sql` keeps the nutrition of each recipe
 - `supabase/006_usuals.sql` keeps what is bought often
 - `supabase/005_albert_heijn.sql` remembers which Albert Heijn product you buy for an ingredient
 - `supabase/004_groceries.sql` adds the planned recipes and the grocery list

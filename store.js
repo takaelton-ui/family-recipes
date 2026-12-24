@@ -35,13 +35,13 @@
     const st = (en, nl, brand, grp, status, counts, swap) => ({ id: 's' + ++n, en, nl, brand, grp, status, counts: counts || en.toLowerCase(), swap: swap || '', note: '' });
     let stock = [st('Olive oil', 'Olijfolie', '', 'Oils and vinegar', 'low'), st('Dried thyme', 'Gedroogde tijm', '', 'Spices and seasoning', 'in', '', 'thyme'), st('Ground cumin', 'Gemalen komijn', '', 'Spices and seasoning', 'in', 'cumin'), st('Cinnamon', 'Kaneel', '', 'Spices and seasoning', 'in'), st('Flour', 'Bloem', '', 'Baking', 'in'), st('Raw cane sugar', 'Ruwe rietsuiker', '', 'Baking', 'in', 'cane sugar', 'sugar'), st('Mustard', 'Mosterd', '', 'Sauces and spreads', 'out'), st('Vegetable stock cubes', 'Groentebouillon', '', 'Spices and seasoning', 'in', 'stock cubes'), st('Red lentils', 'Rode linzen', '', 'Grains and pasta', 'in'), st('Onions', 'Uien', '', 'Vegetables', 'in')];
     let plan = [{ recipe_id: 'd4', servings: 6 }], groceries = [], usuals = [{ key: 'milk', en: 'Milk', nl: 'Melk', grp: 'Dairy and eggs', times: 8, last_bought: '2026-12-20' }, { key: 'olive oil', en: 'Olive oil', nl: 'Olijfolie', grp: 'Oils and vinegar', times: 3, last_bought: '2026-12-12' }, { key: 'kitchen roll', en: 'Kitchen roll', nl: 'Keukenpapier', grp: 'Other', times: 3, last_bought: '2026-12-12' }], ah = [{ key: 'butter', product_id: 193236, name: 'AH Roomboter ongezouten, 250 g' }, { key: 'olive oil', product_id: 48897, name: 'AH Olijfolie extra vierge, 0,5 l' }];
-    let meals = [], books = [], inBook = [], diary = [], foods = [], shops = [], votes = [{ recipe_id: 'd2', user_id: 'b' }, { recipe_id: 'd3', user_id: 'b' }];
+    let meals = [], books = [], inBook = [], diary = [], foods = [], shops = [], nutrition = [{ recipe_id: 'd1', kcal: 1900, protein: 72, carbs: 240, sugar: 38, fat: 68, saturated: 22, fibre: 30, salt: 6, source: 'ai', mark: '' }], votes = [{ recipe_id: 'd2', user_id: 'b' }, { recipe_id: 'd3', user_id: 'b' }];
     const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
     return {
       oven: async b => b.do === 'state' ? { linked: true, name: 'Example oven', online: true, remote: true, start: false, door: 'Closed', is: 'Ready', now: 21, running: null } : { sent: true, started: !!b.start, timed: true, stopped: true },
       demo: true, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
-      load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops }),
-      loadLists: async () => copy({ stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops }),
+      load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }),
+      loadLists: async () => copy({ stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }),
       mealSave: async x => { const o = x.id && meals.find(y => y.id === x.id); if (o) Object.assign(o, x); else meals.push({ recipe_id: null, title: '', servings: 1, created_at: new Date().toISOString(), ...x, id: 'm' + ++n }); },
       mealDrop: async id => { meals = meals.filter(x => x.id !== id); },
       bookSave: async x => { const o = x.id && books.find(y => y.id === x.id); if (o) { Object.assign(o, x); return o.id; } books.push({ kind: 'book', guests: null, serve_at: null, ...x, id: 'b' + ++n }); return 'b' + n; },
@@ -50,6 +50,7 @@
       diarySave: async x => { const o = x.id && diary.find(y => y.id === x.id); if (o) Object.assign(o, x); else diary.push({ note: '', ...x, id: 'y' + ++n }); },
       diaryDrop: async id => { diary = diary.filter(x => x.id !== id); },
       vote: async (recipe_id, on) => { votes = votes.filter(x => !(x.recipe_id === recipe_id && x.user_id === 'a')); if (on) votes.push({ recipe_id, user_id: 'a' }); },
+      foodSave: async xs => { nutrition = nutrition.filter(x => !xs.some(y => y.recipe_id === x.recipe_id)).concat(xs); },
       shopSave: async x => { shops.push({ ...x, id: 'h' + ++n }); }, shopDrop: async id => { shops = shops.filter(x => x.id !== id); },
       foodPhoto: async (key, photo_path) => { foods = foods.filter(x => x.key !== key); if (photo_path) foods.push({ key, photo_path }); },
       votesClear: async ids => { votes = votes.filter(x => !ids.includes(x.recipe_id)); },
@@ -96,7 +97,7 @@
         const [members, recipes, ratings, names, lists] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), s.loadLists()]);
         return { members, recipes, ratings, names, ...lists };
       },
-      loadLists: async () => { const [stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key']), maybe('meals', ['day', 'created_at']), maybe('books', ['name', 'id']), maybe('book_recipes', ['book_id', 'created_at']), maybe('diary', ['made_on', 'id']), maybe('votes', ['recipe_id', 'user_id']), maybe('ingredient_photos', ['key']), maybe('shop_links', ['key', 'created_at'])]); return { stock, plan: groceries && plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops }; },
+      loadLists: async () => { const [stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key']), maybe('meals', ['day', 'created_at']), maybe('books', ['name', 'id']), maybe('book_recipes', ['book_id', 'created_at']), maybe('diary', ['made_on', 'id']), maybe('votes', ['recipe_id', 'user_id']), maybe('ingredient_photos', ['key']), maybe('shop_links', ['key', 'created_at']), maybe('nutrition', ['recipe_id'])]); return { stock, plan: groceries && plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }; },
       mealSave: async ({ id, ...x }) => { ok(id ? await sb.from('meals').update(x).eq('id', id) : await sb.from('meals').insert(x)); },
       mealDrop: async id => { ok(await sb.from('meals').delete().eq('id', id)); },
       bookSave: async ({ id, ...x }) => id ? (ok(await sb.from('books').update(x).eq('id', id)), id) : ok(await sb.from('books').insert(x).select('id').single()).id,
@@ -105,6 +106,7 @@
       diarySave: async ({ id, ...x }) => { ok(id ? await sb.from('diary').update(x).eq('id', id) : await sb.from('diary').insert(x)); },
       diaryDrop: async id => { ok(await sb.from('diary').delete().eq('id', id)); },
       vote: async (recipe_id, on) => { ok(on ? await sb.from('votes').upsert({ recipe_id, user_id: s.me }, { ignoreDuplicates: true }) : await sb.from('votes').delete().eq('recipe_id', recipe_id).eq('user_id', s.me)); },
+      foodSave: async xs => { ok(await sb.from('nutrition').upsert(xs.map(x => ({ ...x, updated_at: new Date().toISOString() })))); },
       shopSave: async x => { ok(await sb.from('shop_links').upsert(x, { onConflict: 'key,url' })); },
       shopDrop: async id => { ok(await sb.from('shop_links').delete().eq('id', id)); },
       foodPhoto: async (key, photo_path) => { ok(photo_path ? await sb.from('ingredient_photos').upsert({ key, photo_path }) : await sb.from('ingredient_photos').delete().eq('key', key)); },
@@ -138,6 +140,7 @@
       oven: async body => { const { data, error } = await sb.functions.invoke('oven', { body }); if (error) { const gone = error.context && error.context.status === 404, e = new Error(gone ? 'The oven link is not set up in Supabase yet.' : /failed to send/i.test(error.message) ? 'The oven part in Supabase could not be reached. Check your connection, and that the function is named oven.' : error.message); e.net = !gone; throw e; } if (data.error) throw new Error(data.error); return data; },
       fetchPage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (d.error) throw new Error(d.error); return d; },
       readRecipe: async body => { const d = ok(await sb.functions.invoke('fetch-page', { body })); if (d.error) throw new Error(d.error); return d.recipe; },
+      ai: async body => { const d = ok(await sb.functions.invoke('fetch-page', { body })); if (d.error) throw new Error(/^This file cannot be read/.test(d.error) ? 'Google AI needs its update in Supabase first (the function fetch-page in the chat).' : d.error); return d; },
       fetchImage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (!(d instanceof Blob)) throw new Error(d.error || 'No picture'); return d; }
     };
     return s;

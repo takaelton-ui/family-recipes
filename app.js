@@ -10,7 +10,7 @@
   const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], ah: [], usuals: [], photos: {}, meals: null, books: null, inBook: null, diary: null, votes: null, foods: null, shops: null };
   const kept = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { /* private browsing */ } return v || ''; };
   const LOOKS = { grid: 'Tiles', big: 'Large photos', rows: 'Compact list' }, SORTS = { name: 'name', cat: 'category', rating: 'rating', time: 'quickest', few: 'fewest ingredients', new: 'newest', home: 'what we have', luck: 'surprise me' };
-  const K = window.Kitchen; let F = null; // F: the family screens, set at the end
+  const K = window.Kitchen; let F = null, X = null; // F: the family screens, X: video per step, nutrition, posts and special shops. Set at the end
   const ui = { k: {}, use: new Set(), metric: kept('metric') !== 'no', look: LOOKS[kept('look')] ? kept('look') : 'grid', luck: 1, owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', qty: {}, sent: '', usual: false, iq: '', sort: SORTS[kept('sort')] ? kept('sort') : 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
   let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
 
@@ -108,7 +108,7 @@
   // Where to buy it: the Albert Heijn product that also goes in the basket, then the links of other shops.
   const shopsOf = k => [...(db.ah || []).filter(a => a.key === k).map(a => ({ ah: true, shop: 'Albert Heijn', name: a.name || 'Product ' + a.product_id, url: 'https://www.ah.nl/producten/product/wi' + a.product_id })), ...(db.shops || []).filter(x => x.key === k)];
   const shopRows = (k, edit) => shopsOf(k).map(x => `<li><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer"><b>${esc(x.shop)}</b><small lang="nl">${esc(x.name)}</small></a>${edit ? `<button type="button" class="icon" data-do="unshop" data-k="${esc(k)}" data-id="${esc(x.ah ? '' : x.id)}" aria-label="Remove this link to ${esc(x.shop)}">${icon('close')}</button>` : ''}</li>`).join('');
-  const shopBox = k => `<section class="shops"><h2>Where to buy</h2>${shopsOf(k).length ? `<ul>${shopRows(k, true)}</ul>` : '<p class="muted">No shop yet. Copy the link of the product in the shop, and paste it here.</p>'}<form data-form="shop" data-k="${esc(k)}" class="quick"><label class="search">${icon('link')}<input name="link" maxlength="2500" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="Link to a product in a shop" placeholder="Paste a shop link" enterkeyhint="done"></label></form></section>`;
+  const shopBox = (k, m) => `<section class="shops"><h2>Where to buy</h2>${shopsOf(k).length ? `<ul>${shopRows(k, true)}</ul>` : '<p class="muted">No shop yet. Copy the link of the product in the shop, and paste it here.</p>'}<form data-form="shop" data-k="${esc(k)}" class="quick"><label class="search">${icon('link')}<input name="link" maxlength="2500" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="Link to a product in a shop" placeholder="Paste a shop link" enterkeyhint="done"></label></form>${m ? X.special(m.en, m.nl) : ''}</section>`;
   const packOf = o => { const s = o.stock && (db.stock || []).find(x => x.id === o.stock); return s ? stockKey(s) : ''; };
   const grocRow = o => `<div class="gr${o.done ? ' done' : ''}"><button data-do="got" data-k="${esc(o.key)}" aria-pressed="${!!o.done}"><span class="tick">${icon('check')}</span>${foodPic(o.key, false, packOf(o))}<span><b>${esc(o.en || o.nl)}</b>${o.nl && o.nl !== o.en ? `<small lang="nl">${esc(o.nl)}</small>` : ''}${o.why.length ? `<small class="why">${esc(o.why.join(', '))}</small>` : ''}</span><span class="amt">${esc(o.amt.en)}</span></button><button class="icon" data-do="gmore" data-k="${esc(o.key)}" aria-label="More for ${esc(o.en || o.nl)}">${icon('dots')}</button></div>`;
   // Often bought first; what is still at home goes last.
@@ -120,7 +120,7 @@
   }
   const ahOf = o => (db.ah || []).find(x => x.key === o.key);
   const qtyOf = o => ui.qty[o.key] === undefined ? 1 : ui.qty[o.key];
-  const ahRow = o => { const a = ahOf(o), n = qtyOf(o), name = esc(o.en || o.nl); return `<div class="gr ah" data-k="${esc(o.key)}"><button data-do="ahpick" data-k="${esc(o.key)}"><span><b>${name}</b><small${a ? ' lang="nl"' : ''}>${a ? esc(a.name || 'Product ' + a.product_id) : esc(o.nl)}</small>${o.amt.en ? `<small class="why">Needed: ${esc(o.amt.en)}</small>` : ''}</span></button>${a ? `<div class="step"><button data-do="aless" aria-label="Fewer ${name}" ${n < 1 ? 'disabled' : ''}>${icon('minus')}</button><span>${n || 'Skip'}</span><button data-do="amore" aria-label="More ${name}">${icon('plus')}</button></div>` : `<button class="link" data-do="ahpick" data-k="${esc(o.key)}">Choose</button>`}</div>`; };
+  const ahRow = o => { const a = ahOf(o), n = qtyOf(o), name = esc(o.en || o.nl); return `<div class="gr ah" data-k="${esc(o.key)}"><button data-do="ahpick" data-k="${esc(o.key)}"><span><b>${name}</b><small${a ? ' lang="nl"' : ''}>${a ? esc(a.name || 'Product ' + a.product_id) : esc(o.nl)}</small>${o.amt.en ? `<small class="why">Needed: ${esc(o.amt.en)}</small>` : ''}${a ? '' : X.tip(o.en, o.nl)}</span></button>${a ? `<div class="step"><button data-do="aless" aria-label="Fewer ${name}" ${n < 1 ? 'disabled' : ''}>${icon('minus')}</button><span>${n || 'Skip'}</span><button data-do="amore" aria-label="More ${name}">${icon('plus')}</button></div>` : `<button class="link" data-do="ahpick" data-k="${esc(o.key)}">Choose</button>`}</div>`; };
   function shareText(items) { return items.filter(o => !o.done).map(o => (o.nl || o.en) + (o.amt.nl ? ', ' + o.amt.nl : '')).join('\n'); }
   async function lists() { const d = await S.loadLists(); Object.assign(db, d); shelf_ = null; }
   const setRow = (o, x) => ({ key: o.key, en: (o.en || '').slice(0, 120), nl: (o.nl || '').slice(0, 120), grp: P.GROUPS.includes(o.grp) ? o.grp : 'Other', ...x });
@@ -178,11 +178,13 @@
   const ingList = (r, k, home) => `<ul class="ing">${r.ingredients.map((i, n) => i.head ? `<li class="head">${esc(i.head)}</li>` : `<li><button data-do="tick" data-n="${n}" aria-pressed="${!!(ui.ticks[r.id] && ui.ticks[r.id].has(n))}"><span class="tick">${icon('check')}</span><span><b>${esc(i.en || i.nl)}</b>${i.note ? ' <em>' + esc(i.note) + '</em>' : ''}${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : ''}${home ? lineNote(i) : ''}</span><span class="amt">${esc(amt(i, k))}</span></button></li>`).join('')}</ul>`;
   // YouTube only loads after a tap, so nothing is sent to it before that.
   function videoBox(r) {
+    if (top().v === 'cook' && X.timed(r)) return X.stage(r);
     const v = Web.youtube(r.video_url); if (!v) return '';
     if (S.demo) return `<a class="btn second" href="https://www.youtube.com/watch?v=${v.id}${v.start ? '&t=' + v.start : ''}" target="_blank" rel="noopener noreferrer">${icon('video')}Watch on YouTube</a>`;
     return `<div class="video" style="--dish:${window.Icons.dish(r).bg}">${window.Icons.dish(r).svg}<button data-do="play" data-v="${v.id}" data-t="${v.start}"><span>${icon('play')}</span>Play video</button></div>`;
   }
   const shot = s => s.photo && db.photos[s.photo] ? `<img alt="Photo of this step" loading="lazy" src="${esc(db.photos[s.photo])}">` : '';
+  const stepOut = (s, photo) => ({ text: s.text, ...(photo ? { photo } : {}), ...window.Extras.clip(s) });
   const factor = r => ui.k[r.id] || (ui.serves[r.id] || r.servings || 1) / (r.servings || 1);
   const portions = r => { if (ui.k[r.id]) { const x = (r.servings || 1) * ui.k[r.id], s = String(Math.round(x * 10) / 10); return r.servings ? 'Serves ' + s : s + ' ×'; } const n = ui.serves[r.id] || r.servings || 1; return r.servings ? 'Serves ' + n : n + ' ×'; };
   const linked = t => esc(t).replace(/https?:\/\/[^\s<]+[^\s<.,)]/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)}</a>`);
@@ -204,7 +206,7 @@
   }
   function turn(d) {
     ui.step += d; const p = cookParts(db.recipes.find(x => x.id === top().id)), el = $('.cook');
-    $('.prog', el).innerHTML = p.prog; $('.now', el).innerHTML = p.now; $('.nav', el).innerHTML = p.nav; el.scrollTo(0, 0); $('.nav .btn:last-child', el).focus({ preventScroll: true });
+    $('.prog', el).innerHTML = p.prog; $('.now', el).innerHTML = p.now; $('.nav', el).innerHTML = p.nav; X.onTurn(db.recipes.find(x => x.id === top().id)); el.scrollTo(0, 0); $('.nav .btn:last-child', el).focus({ preventScroll: true });
   }
 
   // ---------- screens ----------
@@ -221,13 +223,13 @@
       <div id="list" class="list"></div></main>${tabs('home')}</div>`,
 
     pantry: () => `<div>${bar('Ingredients', '<button class="link" data-do="addnew">Add new</button>')}<main class="page wide"><label class="search">${icon('search')}<input id="iq" type="search" aria-label="Search ingredients" placeholder="English or Dutch" value="${esc(ui.iq)}"></label>
-      <div class="seg three" role="group" aria-label="Which ingredients"><button data-do="shelf" data-k="home" aria-pressed="${ui.shelf === 'home'}">At home</button><button data-do="shelf" data-k="used" aria-pressed="${ui.shelf === 'used'}">In recipes</button><button data-do="shelf" data-k="all" aria-pressed="${ui.shelf === 'all'}">Whole list</button></div><div id="items"></div></main>${tabs('pantry')}</div>`,
+      <div class="seg three" role="group" aria-label="Which ingredients"><button data-do="shelf" data-k="home" aria-pressed="${ui.shelf === 'home'}">At home</button><button data-do="shelf" data-k="used" aria-pressed="${ui.shelf === 'used'}">In recipes</button><button data-do="shelf" data-k="all" aria-pressed="${ui.shelf === 'all'}">Whole list</button></div><button class="link" data-do="toko">Shops for special ingredients</button><div id="items"></div></main>${tabs('pantry')}</div>`,
 
     item: ({ k }) => {
       const u = usage().by.get(k), m = (u && u.item) || P.all().find(x => x.en.toLowerCase() === k) || { en: '', nl: '', group: 'Other' }, rs = (u ? u.ids : []).map(id => db.recipes.find(r => r.id === id)).filter(Boolean);
       const others = P.all().filter(x => x.en !== m.en).map(x => x.en).sort((a, b) => a.localeCompare(b));
       const kk = m.en.toLowerCase(), swaps = (t, xs) => xs.length ? `<section><h2>${t}</h2><ul class="swaps">${xs.map(x => `<li><button data-do="item" data-k="${esc(x.en.toLowerCase())}">${foodPic(x.en.toLowerCase())}<span><b>${esc(x.en)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ''}</span>${atHome().has(x.en.toLowerCase()) ? '<i>At home</i>' : ''}</button></li>`).join('')}</ul></section>` : '', ph = m.en ? Foods.photo(kk, true) : null, own = ownPhoto(kk);
-      return bar(m.en || 'New ingredient') + `<main class="page wide">${m.en ? `<div class="foodshot">${picOrAdd(kk, m.en, '', true)}<div>${own ? '<p class="muted">Your own photo</p>' : ph ? `<p class="muted">Photo: <a href="${esc(ph.link)}" target="_blank" rel="noopener noreferrer">${ph.from}</a></p>` : '<p class="muted">No photo yet</p>'}${db.foods ? `${snap(kk, m.en, false, own ? 'Change my photo' : ph ? 'Use my own photo' : 'Add a photo')}${own ? `<button class="link" data-do="foodnophoto" data-k="${esc(kk)}">Remove my photo</button>` : ''}` : ''}</div></div>${shopBox(kk)}${swaps('Can be replaced by', Foods.instead(kk))}${swaps('Can replace', Foods.standsIn(kk))}` : ''}<form data-form="item" data-k="${esc(k)}">${m.en ? '' : '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
+      return bar(m.en || 'New ingredient') + `<main class="page wide">${m.en ? `<div class="foodshot">${picOrAdd(kk, m.en, '', true)}<div>${own ? '<p class="muted">Your own photo</p>' : ph ? `<p class="muted">Photo: <a href="${esc(ph.link)}" target="_blank" rel="noopener noreferrer">${ph.from}</a></p>` : '<p class="muted">No photo yet</p>'}${db.foods ? `${snap(kk, m.en, false, own ? 'Change my photo' : ph ? 'Use my own photo' : 'Add a photo')}${own ? `<button class="link" data-do="foodnophoto" data-k="${esc(kk)}">Remove my photo</button>` : ''}` : ''}</div></div>${shopBox(kk, m)}${swaps('Can be replaced by', Foods.instead(kk))}${swaps('Can replace', Foods.standsIn(kk))}` : ''}<form data-form="item" data-k="${esc(k)}">${m.en ? '' : '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
         ${m.en ? `<details class="more"><summary>This is the same as another ingredient<span class="chev">${icon('down')}</span></summary><label>Merge into<select name="same"><option value="">Do not merge</option>${others.map(o => `<option>${esc(o)}</option>`).join('')}</select></label></details>` : ''}<button class="btn second">Save ingredient</button></form>
         ${m.en ? `<div class="row"><h2>${rs.length ? 'Used in ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
     },
@@ -288,8 +290,9 @@
         ${F.did(r)}<div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
         ${F.gapBox(r)}<div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>${portions(r)}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
         <div class="adj">${r.ingredients.some(i => !i.head && T.numbers(i.amount).length) ? `<button class="link" data-do="${ui.k[r.id] ? 'unscale' : 'scale'}">${ui.k[r.id] ? 'Back to the normal amounts' : 'We have a different amount'}</button>` : ''}${mixed(r) ? `<button class="link" data-do="metric">${ui.metric ? 'Show as written, in cups or °F' : 'Show in grams and °C'}</button>` : ''}</div>${homeBox(r)}${r.ingredients.length ? ingList(r, factor(r), stocked()) + planBtn(r) : safeUrl(r.source_url) ? `<p>Only the link was saved so far.</p>${S.demo ? '' : '<button class="btn" data-do="fill">Get the recipe from the website</button>'}` : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
-        <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}` : ''}${r.steps.length ? `<h2>Method</h2>${F.ovenBtn(K.oven(r.steps).main)}<ol class="method">${(needs => r.steps.map((x, i) => `<li><span>${esc(words(x.text))}${needLine(needs[i])}${shot(x)}</span></li>`).join(''))(stepNeeds(r))}</ol>` : ''}
+        <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}${X.tools(r)}` : ''}${r.steps.length ? `<h2>Method</h2>${F.ovenBtn(K.oven(r.steps).main)}<ol class="method">${(needs => r.steps.map((x, i) => `<li><span>${esc(words(x.text))}${needLine(needs[i])}${shot(x)}${X.watch(r, i)}</span></li>`).join(''))(stepNeeds(r))}</ol>` : ''}
         ${r.notes ? `<h2>Notes</h2><p class="notes">${linked(words(r.notes))}</p>` : ''}
+        ${X.foodBox(r)}
         ${F.made(r)}
         <h2>What we think</h2><section class="rate">${db.members.map(m => { const v0 = (db.ratings.find(x => x.recipe_id === id && x.user_id === m.user_id) || {}).stars || 0; const mine = m.user_id === S.me;
           return `<div><span class="name">${face(m)}${esc(m.name)}</span><span class="stars" ${mine ? 'role="group" aria-label="Your rating"' : `role="img" aria-label="${v0 ? v0 + ' of 5 stars' : 'Not rated'}"`}>${[1, 2, 3, 4, 5].map(v => mine ? `<button data-do="rate" data-v="${v}" aria-label="${v} star${v > 1 ? 's' : ''}" aria-pressed="${v === v0}">${star(v <= v0)}</button>` : `<i>${star(v <= v0)}</i>`).join('')}</span></div>`; }).join('')}</section>
@@ -301,18 +304,18 @@
     cook: ({ id }) => {
       const r = db.recipes.find(x => x.id === id), p = cookParts(r);
       return `<main class="cook"><header><button class="icon" data-do="back" aria-label="Back to the recipe">${icon('back')}</button><h1>${esc(r.title)}</h1></header>
-        <div class="prog" aria-hidden="true">${p.prog}</div><div class="now" aria-live="polite">${p.now}</div>
-        ${r.video_url ? `<details><summary>Video<span class="chev">${icon('down')}</span></summary>${videoBox(r)}</details>` : ''}
+        <div class="prog" aria-hidden="true">${p.prog}</div>${X.timed(r) ? `<div class="stage">${videoBox(r)}</div>` : ''}<div class="now" aria-live="polite">${p.now}</div>
+        ${r.video_url && !X.timed(r) ? `<details><summary>Video<span class="chev">${icon('down')}</span></summary>${videoBox(r)}</details>` : ''}
         <details><summary>Ingredients${r.servings ? ' for ' + (ui.serves[id] || r.servings) : ''}<span class="chev">${icon('down')}</span></summary>${ingList(r, factor(r))}</details>
         <div class="nav">${p.nav}</div></main>`;
     },
 
-    web: () => bar('From a website') + (S.demo ? `<main class="page"><h2>This works once the app is live</h2><p>Then you paste a link, and the app brings over the ingredients, steps, photos and video. For now you can paste the text of a recipe.</p><button class="btn" data-do="paste">Paste text</button></main>`
-      : `<main class="page"><form data-form="web"><label>Link to the recipe or YouTube video<input id="link" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" required></label><p class="muted">Step photos and a YouTube video come along when the website provides them.</p><button class="btn">Get the recipe</button><p id="busy" role="status" class="muted"></p></form></main>`),
+    web: () => bar('From a link') + (S.demo ? `<main class="page"><h2>This works once the app is live</h2><p>Then you paste a link, and the app brings over the ingredients, steps, photos and video. For now you can paste the text of a recipe.</p><button class="btn" data-do="paste">Paste text</button></main>`
+      : `<main class="page"><form data-form="web"><label>Link to a recipe, a YouTube video or a post<input id="link" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" required></label><p class="muted">Posts on Instagram, TikTok, Facebook and Pinterest work too, when the post itself holds the recipe.</p><button class="btn">Get the recipe</button><p id="busy" role="status" class="muted"></p></form></main>`),
 
     add: () => {
       const o = (act, k, t, d) => `<button class="opt" data-do="${act}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
-      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a website', 'Or a YouTube video')}${o('scan', 'photo', 'From a photo or PDF', 'A cookbook page, a handwritten recipe or a screenshot')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}${linkOnly().length || linkIdeas().length ? o('links', 'link', 'Complete recipes with only a link', linkOnly().length + ' to complete, and check for dead links') : ''}</main>`;
+      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a link', 'A website, YouTube, Instagram, TikTok or Pinterest')}${o('scan', 'photo', 'From a photo or PDF', 'A cookbook page, a handwritten recipe or a screenshot')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}${linkOnly().length || linkIdeas().length ? o('links', 'link', 'Complete recipes with only a link', linkOnly().length + ' to complete, and check for dead links') : ''}</main>`;
     },
 
     scan: () => bar('From a photo or PDF') + (S.demo ? `<main class="page"><h2>This works in the real app</h2><p>Take a photo of a cookbook page or a handwritten recipe, and Google AI fills in the recipe with the Dutch names.</p></main>`
@@ -326,7 +329,7 @@
         : `<div class="going"><b role="status">${L.done < L.rows.length ? `Checked ${L.done} of ${L.rows.length}` : `Done: ${L.rows.filter(x => x.state === 'ok').length} completed`}</b><i><span style="width:${Math.round(100 * L.done / L.rows.length)}%"></span></i></div>${L.done < L.rows.length ? '<p class="muted">Keep this screen open.</p>' : L.rows.some(x => /blocked|none/.test(x.state)) ? '<p>For the ones that did not work: open the link, copy the recipe text, then open the recipe here, tap the pencil and add it. A screenshot through From a photo or PDF works too.</p>' : ''}${L.done >= L.rows.length && L.rows.some(x => x.state === 'dead') ? `<button class="btn" data-do="links-drop">Remove ${L.rows.filter(x => x.state === 'dead').length} dead ${L.rows.filter(x => x.state === 'dead').length === 1 ? 'link' : 'links'}</button><p class="muted">A recipe that has nothing but a dead link goes from the list. Open a link first if you want to be sure.</p>` : ''}<ul class="linklist">${L.rows.map(line).join('')}</ul>`}</main>`;
     },
 
-    paste: () => bar('Paste text') + `<main class="page"><form data-form="paste"><label>The whole recipe<textarea id="pasted" rows="14" required placeholder="Pancakes&#10;Serves 4&#10;&#10;Ingredients&#10;200 g flour&#10;2 eggs&#10;&#10;Method&#10;Mix and bake."></textarea></label><p class="muted">You check the result before it is saved.</p><button class="btn">Read the recipe</button></form></main>`,
+    paste: () => bar('Paste text') + `<main class="page"><form data-form="paste"><label>The whole recipe<textarea id="pasted" rows="14" required placeholder="Pancakes&#10;Serves 4&#10;&#10;Ingredients&#10;200 g flour&#10;2 eggs&#10;&#10;Method&#10;Mix and bake."></textarea></label><p class="muted">You check the result before it is saved.</p><button class="btn">Read the recipe</button><p id="busy" role="status" class="muted"></p></form></main>`,
 
     onenote: () => {
       if (S.demo || !ON.ready()) return bar('OneNote') + `<main class="page"><h2>OneNote is not connected yet</h2><p>It needs a one-time registration with Microsoft. Until then you can copy a recipe in OneNote and paste it here.</p><button class="btn" data-do="paste">Paste text</button></main>`;
@@ -357,13 +360,13 @@
         <div class="dock"><button class="btn" id="save">${q && ui.at < q - 1 ? 'Save and check next' : 'Save recipe'}</button></div></form></main>`;
     },
 
-    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Bosch oven</h2><p class="muted">Send the heating type, temperature and time of a recipe to the oven.</p><button class="btn second" data-do="oven">Open the oven</button><h2>Save from the Share button</h2><p class="muted">Send a recipe to this app from Safari, YouTube or another app. Set it up once per iPhone:</p><ol class="how"><li>Open the Shortcuts app and tap + for a new shortcut.</li><li>Add the action Open URLs. In its URL field, paste the address below, and put Shortcut Input straight behind it.</li><li>Tap the i, turn on Show in Share Sheet, and accept only URLs and Safari web pages.</li><li>Name it Save recipe. It then appears when you tap Share on a recipe page.</li></ol><button class="btn second" data-do="copyadd">Copy the address</button><p class="muted">The shortcut opens Safari, so sign in there once.</p><h2>Backup</h2><p class="muted">Saves all recipes, ratings, Dutch names and what is at home in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
+    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Bosch oven</h2><p class="muted">Send the heating type, temperature and time of a recipe to the oven.</p><button class="btn second" data-do="oven">Open the oven</button><h2>Nutrition</h2><p class="muted">Calories, protein, carbs and fat per portion, estimated for all recipes at once.</p><button class="btn second" data-do="foods">Nutrition of our recipes</button><h2>Save from the Share button</h2><p class="muted">Send a recipe to this app from Safari, YouTube or another app. Set it up once per iPhone:</p><ol class="how"><li>Open the Shortcuts app and tap + for a new shortcut.</li><li>Add the action Open URLs. In its URL field, paste the address below, and put Shortcut Input straight behind it.</li><li>Tap the i, turn on Show in Share Sheet, and accept only URLs and Safari web pages.</li><li>Name it Save recipe. It then appears when you tap Share on a recipe page.</li></ol><button class="btn second" data-do="copyadd">Copy the address</button><p class="muted">The shortcut opens Safari, so sign in there once.</p><h2>Backup</h2><p class="muted">Saves all recipes, ratings, Dutch names and what is at home in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
   };
 
   const UNITS = ['', 'g', 'kg', 'ml', 'cl', 'dl', 'l', 'tsp', 'tbsp', 'cup', 'pinch', 'handful', 'slice', 'can', 'jar', 'pack', 'bunch', 'oz', 'lb', 'mg'];
   const shots = new Map(); let shotNo = 0; // photo belonging to each step row while editing
   function stepPic(k) { const s = shots.get(k), src = s.preview || db.photos[s.photo]; return `${src ? `<img alt="Step photo" src="${esc(src)}">` : ''}<label class="link file">${icon('photo')}${src ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" data-shot="${k}"></label>${src ? `<button type="button" class="link" data-do="noshot" aria-label="Remove photo">Remove</button>` : ''}`; }
-  function stepHtml(s) { const k = String(++shotNo); shots.set(k, { photo: s.photo, file: s.file, preview: s.preview }); return `<div class="sr" data-k="${k}"><textarea aria-label="Step text" rows="2">${esc(s.text)}</textarea><button type="button" class="icon" data-do="unstep" aria-label="Remove step">${icon('close')}</button><div class="sp">${stepPic(k)}</div></div>`; }
+  function stepHtml(s) { const k = String(++shotNo); shots.set(k, { photo: s.photo, file: s.file, preview: s.preview, ...window.Extras.clip(s) }); return `<div class="sr" data-k="${k}"><textarea aria-label="Step text" rows="2">${esc(s.text)}</textarea><button type="button" class="icon" data-do="unstep" aria-label="Remove step">${icon('close')}</button><div class="sp">${stepPic(k)}</div></div>`; }
   function gist(i) { return `<span><b>${esc(i.en || i.nl || 'New ingredient')}${i.note ? ', ' + esc(i.note) : ''}</b>${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : i.en || i.nl ? `<small class="need">${i.en ? 'Dutch' : 'English'} name missing</small>` : ''}</span><span class="amt">${esc([i.amount, i.unit].filter(Boolean).join(' '))}</span><span class="chev">${icon('down')}</span>`; }
   const rowHtml = (i, open) => 'head' in i
     ? `<details class="ir" data-row="head" ${open === true ? 'open' : ''}><summary><h3>${esc(i.head || 'New heading')}</h3><span></span><span class="chev">${icon('down')}</span></summary><div class="in"><span hidden></span><span hidden></span><label>Heading<input data-f="head" value="${esc(i.head)}" placeholder="For the sauce"></label><button type="button" class="btn plain" data-do="unrow">Remove heading</button></div></details>`
@@ -527,7 +530,7 @@
     const recipes = j.recipes.filter(r => r && str(r.title, 200).trim()).map(r => { const yt = r.video_url && Web.youtube(r.video_url); return {
       title: str(r.title, 200).trim(), category: str(r.category, 40), cuisine: str(r.cuisine, 40), tags: (r.tags || []).map(t => str(t, 40)).slice(0, 20), servings: num(r.servings, 99), minutes: num(r.minutes, 6000),
       ingredients: (r.ingredients || []).map(i => 'head' in i ? { head: str(i.head, 200) } : { amount: str(i.amount, 40), unit: str(i.unit, 20), en: str(i.en, 200), nl: str(i.nl, 200), note: str(i.note, 400) }),
-      steps: (r.steps || []).map(s => ({ text: str(s.text, 5000), pic: s.pic })), notes: str(r.notes, 20000), source: 'onenote', source_url: safeUrl(str(r.source_url, 2000)), video_url: yt ? 'https://youtu.be/' + yt.id : '', onenote_id: str(r.import_id, 200) || null, pic: r.pic }; });
+      steps: (r.steps || []).map(s => ({ text: str(s.text, 5000), pic: s.pic, ...window.Extras.clip(s) })), notes: str(r.notes, 20000), source: 'onenote', source_url: safeUrl(str(r.source_url, 2000)), video_url: yt ? 'https://youtu.be/' + yt.id : '', onenote_id: str(r.import_id, 200) || null, pic: r.pic }; });
     const have = new Set(db.recipes.map(r => r.onenote_id).filter(Boolean));
     const old = (Array.isArray(j.replaces) ? j.replaces : []).map(x => ({ r: db.recipes.find(r => r.onenote_id && r.onenote_id === x.id), by: x.by || [] })).filter(x => x.r && x.by.length);
     // Better cuisine names for recipes that are already here. What you changed yourself stays.
@@ -547,7 +550,7 @@
         const up = async n => { const b = n && await blob(n); if (!b) return null; const p = await S.addPhoto(b); fresh.push(p); return p; };
         const { pic, ...rest } = r, steps = [];
         const photo_path = await up(pic);
-        for (const s of r.steps) { const photo = await up(s.pic); steps.push(photo ? { text: s.text, photo } : { text: s.text }); }
+        for (const s of r.steps) { const photo = await up(s.pic); steps.push(stepOut(s, photo)); }
         await S.save({ ...rest, steps, photo_path, owner_id: k.owner || null }); done++; show();
       } catch (e) { console.error(r.title, e); drop(fresh); failed.push(r.title); why = e.message; if (/update from Claude/.test(why)) todo.length = 0; }
     } };
@@ -621,7 +624,8 @@
     try {
       if (draft.file) fresh.push(r.photo_path = await S.addPhoto(draft.file));
       const steps = [];
-      for (const s of v.steps) { let photo = s.photo; if (s.file) fresh.push(photo = await S.addPhoto(s.file)); steps.push(photo ? { text: s.text, photo } : { text: s.text }); }
+      for (const s of v.steps) { let photo = s.photo; if (s.file) fresh.push(photo = await S.addPhoto(s.file)); steps.push(stepOut(s, photo)); }
+      const vid = x => (Web.youtube(x) || {}).id; if (vid(r.video_url) !== vid(draft.video_url)) for (const s of steps) { delete s.from; delete s.to; } // another video has other times
       r.steps = steps;
       id = await S.save(r, draft.id);
     } catch (e) { drop(fresh); throw e; }
@@ -630,7 +634,7 @@
     // Remember Dutch names the built-in list did not have, or that were corrected.
     const seen = {}; for (const i of v.ingredients) if (i.en && i.nl && i.en.length < 80 && i.nl.length < 80 && T.norm(T.toDutch(i.en)) !== T.norm(i.nl)) seen[T.norm(i.en)] = { en: T.norm(i.en), nl: i.nl };
     try { await S.learn(Object.values(seen)); } catch (e) { console.error(e); }
-    try { await reload(); } catch (e) { fail(e); }
+    try { await reload(); if (draft.food) await X.keepWeb(id, draft.food); } catch (e) { fail(e); }
     toast('Saved ' + v.title);
     if (ui.queue.length) return nextInQueue();
     if (before) { stack.pop(); render(); scrollTo(0, 0); } else { stack = [{ v: 'home' }, { v: 'recipe', id }]; render(); scrollTo(0, 0); }
@@ -675,7 +679,7 @@
   }
 
   async function backup() {
-    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [], ah_products: db.ah || [], usuals: db.usuals || [], meals: db.meals || [], books: db.books || [], book_recipes: db.inBook || [], diary: db.diary || [], votes: db.votes || [], ingredient_photos: db.foods || [], shop_links: db.shops || [] }, null, 1);
+    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [], ah_products: db.ah || [], usuals: db.usuals || [], meals: db.meals || [], books: db.books || [], book_recipes: db.inBook || [], diary: db.diary || [], votes: db.votes || [], ingredient_photos: db.foods || [], shop_links: db.shops || [], nutrition: db.nutrition || [] }, null, 1);
     const file = new File([data], 'recipes-backup.json', { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -724,7 +728,7 @@
     jump: b => { ui.f = { ...noFilter(), [b.dataset.k]: b.dataset.v }; ui.q = ''; ui.owner = 'all'; home(); },
     packfile: () => { ui.pack = null; go('import'); }, unpack, packall: () => { const k = ui.pack; k.picked = k.picked.size ? new Set() : new Set(k.recipes.map((r, i) => i).filter(i => !k.have.has(k.recipes[i].onenote_id))); again(); },
     fill: async () => { const r = db.recipes.find(x => x.id === top().id); toast('Getting the recipe…'); const page = await S.fetchPage(r.source_url), w = Web.read(page.html, page.url); if (!w) throw new Error('No recipe was found on this page. Open the original page and use Paste text.');
-      const d = JSON.parse(JSON.stringify(r)); Object.assign(d, { ingredients: w.ingredients, steps: w.steps, servings: w.servings || d.servings, minutes: w.minutes || d.minutes, video_url: d.video_url || w.video_url }); await fetchPhotos(d, d.photo_path ? null : w.image, S.fetchImage); if (top().v !== 'recipe') return; openDraft(d); dirty = true; },
+      const d = JSON.parse(JSON.stringify(r)); Object.assign(d, { ingredients: w.ingredients, steps: w.steps, servings: w.servings || d.servings, minutes: w.minutes || d.minutes, video_url: d.video_url || w.video_url, food: w.food }); await fetchPhotos(d, d.photo_path ? null : w.image, S.fetchImage); if (top().v !== 'recipe') return; openDraft(d); dirty = true; },
     tick: b => { const id = top().id, set = ui.ticks[id] = ui.ticks[id] || new Set(), n = +b.dataset.n; set[set.has(n) ? 'delete' : 'add'](n); b.setAttribute('aria-pressed', set.has(n)); },
     cook: () => { ui.step = 0; go('cook', { id: top().id }); return awake(); },
     next: () => turn(1), prev: () => turn(-1),
@@ -745,7 +749,7 @@
     row: () => addRow({ amount: '', unit: '', en: '', nl: '', note: '' }), head: () => addRow({ head: '' }),
     addstep: () => { $('#steps').insertAdjacentHTML('beforeend', stepHtml({ text: '' })); $('.sr:last-child textarea').focus(); dirty = true; },
     unstep: b => { const el = b.closest('.sr'); shots.delete(el.dataset.k); el.remove(); dirty = true; },
-    noshot: b => { const k = b.closest('.sr').dataset.k; shots.set(k, {}); b.closest('.sp').innerHTML = stepPic(k); dirty = true; },
+    noshot: b => { const k = b.closest('.sr').dataset.k; shots.set(k, window.Extras.clip(shots.get(k))); b.closest('.sp').innerHTML = stepPic(k); dirty = true; },
     unrow: b => { b.closest('.ir').remove(); dirty = true; },
     nophoto: () => { Object.assign(draft, readForm(), { file: null, preview: null, photo_path: null }); const y = scrollY; render(); scrollTo(0, y); dirty = true; },
     onenote: () => { go('onenote'); if (!S.demo && ON.ready() && ON.account() && !ui.sections) loadSections(); },
@@ -798,7 +802,7 @@
   async function linksGo() {
     const rows = [...linkOnly().map(r => ({ id: r.id, title: r.title, url: r.source_url })), ...linkIdeas().flatMap(r => [...new Set([safeUrl(r.source_url), ...urlsOf(r)].filter(Boolean))].map(url => ({ id: r.id, title: r.title, url, idea: true })))];
     const L = ui.links = { rows, done: 0 }, show = () => { if (top().v === 'links') { const y = scrollY; render(); scrollTo(0, y); } }; show();
-    const todo = [...rows], one = async () => {
+    const foods = [], todo = [...rows], one = async () => {
       for (let x; (x = todo.shift());) {
         x.state = 'busy'; show();
         try {
@@ -806,21 +810,21 @@
           if (x.idea) x.state = 'live';
           else {
             const r = db.recipes.find(y => y.id === x.id), d = JSON.parse(JSON.stringify(r)); let w = Web.read(page.html, page.url), ai = false;
-            if (!w || !w.ingredients.length) { ai = true; w = fromAI(await S.readRecipe({ text: Web.text(page.html) }), {}); }
+            if (!w || !w.ingredients.length) { ai = true; const p = window.Extras.social(x.url) ? window.Extras.post(page).text : ''; w = fromAI(await S.readRecipe({ text: p || Web.text(page.html) }), {}); }
             if (!w.ingredients.length && !w.steps.length) throw new Error('No recipe');
             Object.assign(d, { ingredients: w.ingredients, steps: w.steps, servings: w.servings || d.servings, minutes: w.minutes || d.minutes, video_url: d.video_url || w.video_url || '', notes: [d.notes, ai ? 'Read from the website by Google AI. Check the amounts.' : ''].filter(Boolean).join('\n\n') });
             await fetchPhotos(d, d.photo_path ? null : w.image, S.fetchImage);
             if (d.file) d.photo_path = await S.addPhoto(d.file);
-            const steps = []; for (const s of d.steps) { const photo = s.file ? await S.addPhoto(s.file) : s.photo; steps.push(photo ? { text: s.text, photo } : { text: s.text }); }
+            const steps = []; for (const s of d.steps) { const photo = s.file ? await S.addPhoto(s.file) : s.photo; steps.push(stepOut(s, photo)); }
             for (const k of ['file', 'preview', 'warn']) delete d[k];
-            await S.save({ ...d, steps }, d.id); x.state = 'ok';
+            await S.save({ ...d, steps }, d.id); x.state = 'ok'; if (w.food) foods.push([d.id, w.food]);
           }
         } catch (e) { console.error(x.url, e); x.state = /\((404|410)\)/.test(e.message) ? 'dead' : /could not be reached|\(5\d\d\)|load failed|failed to fetch/i.test(e.message) ? 'down' : /did not allow|\(\d{3}\)/i.test(e.message) ? 'blocked' : 'none'; if (x.idea && x.state === 'none') x.state = 'live'; }
         L.done++; show();
       }
     };
     await Promise.all([one(), one()]);
-    const order = ['dead', 'ok', 'blocked', 'none', 'down', 'live']; rows.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)); await reload(); show();
+    const order = ['dead', 'ok', 'blocked', 'none', 'down', 'live']; rows.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)); await reload(); for (const f of foods) await X.keepWeb(...f).catch(console.error); show();
   }
   // Takes dead links out. A recipe goes only when nothing else is left in it: no video, photo or text.
   async function linksDrop() {
@@ -840,7 +844,7 @@
   function fromAI(r, extra) {
     const s = (x, n) => String(x == null ? '' : x).trim().slice(0, n), int = (x, m) => Number.isFinite(+x) && +x >= 1 ? Math.min(m, Math.round(+x)) : null;
     const ingredients = (r.ingredients || []).slice(0, 200).map(i => s(i.heading, 200) && !s(i.en, 200) ? { head: s(i.heading, 200) } : { amount: s(i.amount, 40), unit: UNITS.includes(s(i.unit, 20)) ? s(i.unit, 20) : '', en: s(i.en, 200), nl: s(i.nl, 200), note: [UNITS.includes(s(i.unit, 20)) ? '' : s(i.unit, 20), s(i.note, 300)].filter(Boolean).join(', ') }).filter(i => 'head' in i || i.en || i.nl);
-    const d = { ...blank(), title: s(r.title, 200) || 'Untitled recipe', category: CATS.includes(r.category) ? r.category : '', cuisine: s(r.cuisine, 60), servings: int(r.servings, 99), minutes: int(r.minutes, 10000), ingredients, steps: (r.steps || []).slice(0, 100).map(x => ({ text: s(x, 5000) })).filter(x => x.text), notes: s(r.notes, 20000), ...extra };
+    const d = { ...blank(), title: s(r.title, 200) || 'Untitled recipe', category: CATS.includes(r.category) ? r.category : '', cuisine: s(r.cuisine, 60), servings: int(r.servings, 99), minutes: int(r.minutes, 10000), ingredients, steps: X.useTimes((r.steps || []).slice(0, 100).map(x => ({ text: s(x, 5000) })), extra.video_url || (r.times || []).length ? r.times : []).filter(x => x.text), notes: s(r.notes, 20000), ...extra };
     d.warn = 'Google AI filled this in. Compare the amounts with the original before you save.';
     return d;
   }
@@ -859,20 +863,21 @@
     login: async f => { await S.signIn(f.email.value.trim(), f.password.value); await enter(); },
     password: async f => { await S.password(f.password.value); f.reset(); toast('Password changed'); },
     web: async f => {
-      const link = $('#link', f).value.trim(), yt = Web.youtube(link);
+      let link = $('#link', f).value.trim(), soc = window.Extras.social(link); const yt = Web.youtube(link);
       say(yt ? 'Watching the video… this can take a minute.' : 'Getting the page…');
       try {
         if (yt) { const r = await S.readRecipe({ video: 'https://www.youtube.com/watch?v=' + yt.id }); if (top().v !== 'web') return; openDraft(fromAI(r, { source: 'web', video_url: 'https://youtu.be/' + yt.id })); dirty = true; return; }
+        if (soc) { const p = await X.fromPost(link, soc); if (!p || !p.site) return; link = p.site; say('Getting the page…'); }
         const page = await S.fetchPage(link), r = Web.read(page.html, page.url);
         if (!r) { say('Reading the page with Google AI…'); const x = await S.readRecipe({ text: Web.text(page.html) }); if (top().v !== 'web') return; openDraft(fromAI(x, { source: 'web', source_url: page.url.slice(0, 2000) })); dirty = true; return; }
         const n = r.steps.filter(s => s.image).length; say(n ? 'Getting ' + n + ' step photos…' : 'Reading the recipe…');
-        const d = { ...blank(), title: r.title, servings: r.servings, minutes: r.minutes, ingredients: r.ingredients, steps: r.steps, video_url: r.video_url, source: 'web', source_url: page.url.slice(0, 2000) };
+        const d = { ...blank(), title: r.title, servings: r.servings, minutes: r.minutes, ingredients: r.ingredients, steps: r.steps, video_url: r.video_url, food: r.food, source: 'web', source_url: page.url.slice(0, 2000) };
         await fetchPhotos(d, r.image, S.fetchImage);
         if (top().v !== 'web') return;
         openDraft(d); dirty = true;
       } finally { say(''); }
     },
-    paste: async () => { const r = T.recipe($('#pasted').value); const d = { ...blank(), ...r, source: r.source_url ? 'web' : 'text' }; d.steps = r.steps.map(s => ({ text: s.text })); delete d.lang; delete d.image; if (!r.ingredients.length) d.warn = 'No ingredients were found. Check the notes and method below.'; openDraft(d); dirty = true; },
+    paste: async () => { const all = $('#pasted').value, r = T.recipe(all); if (!r.ingredients.length && !S.demo) { say('Reading the recipe…'); try { const d = fromAI(await S.readRecipe({ text: all }), { source: 'text' }); if (top().v === 'paste') { openDraft(d); dirty = true; } return; } catch (e) { console.error(e); } finally { say(''); } if (top().v !== 'paste') return; } const d = { ...blank(), ...r, source: r.source_url ? 'web' : 'text' }; d.steps = r.steps.map(s => ({ text: s.text })); delete d.lang; delete d.image; if (!r.ingredients.length) d.warn = 'No ingredients were found. Check the notes and method below.'; openDraft(d); dirty = true; },
     recipe: saveDraft,
     shop: async f => {
       const text = f.elements.link.value.trim(), k = f.dataset.k; if (!text) return; const x = window.Groceries.shopLink(text);
@@ -903,6 +908,8 @@
     }
   };
   F = window.Family({ S, db, ui, P, T, esc, $, $$, icon, bar, tabs, picture, face, member, score, time, go, back, again, home, top, toast, fail, ask, sheet, lists, reload, lacks, stocked, atHome, usage, itemKey, planned, kept, factor, portions, amt, words, card, mainsOf, openDraft, linkOnly, stockKey, seen, shopsOf, picOrAdd, root, NEED_SQL, CATS });
+  X = window.Extras({ S, db, ui, P, T, esc, $, icon, bar, go, back, again, top, toast, ask, lists, reload, time, factor, words, usage, blank, fromAI, fetchPhotos, awake, NEED_SQL, say: t => say(t), openDraft: (d, d_) => { openDraft(d); dirty = !!d_; } });
+  Object.assign(views, X.views); Object.assign(acts, X.acts); Object.assign(forms, X.forms); Object.assign(EXTRA, X.EXTRA);
   Object.assign(views, F.views); Object.assign(acts, F.acts); Object.assign(forms, F.forms);
   root.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('.btn:not([type])', e.target), () => forms[e.target.dataset.form](e.target)); });
 

@@ -58,11 +58,14 @@
     const lines = list(r.recipeIngredient || r.ingredients).map(x => plain(x).replace(/\n/g, ' ')).filter(Boolean);
     const lang = T.language(lines.join('\n') + '\n' + steps.map(s => s.text).join('\n'));
     const vid = list(r.video).flatMap(v => typeof v === 'string' ? [v] : v ? [v.embedUrl, v.contentUrl, v.url] : []).concat([...doc.querySelectorAll('iframe')].map(f => f.getAttribute('src') || f.getAttribute('data-src'))).map(youtube).find(Boolean);
+    const nu = r.nutrition && typeof r.nutrition === 'object' ? r.nutrition : null, num = k => { const m = String((nu || {})[k] ?? '').replace(',', '.').match(/\d+(?:\.\d+)?/); return m ? +m[0] : 0; }, mg = k => num(k) / (/mg|milligram/i.test(String((nu || {})[k] ?? '')) || num(k) > 20 ? 1000 : 1);
+    const cal = nu && String(nu.calories ?? ''), kcal = !cal ? 0 : /kj/i.test(cal) && !/k?cal/i.test(cal) ? Math.round(num('calories') / 4.184) : num('calories');
+    const food = kcal > 0 && num('proteinContent') + num('carbohydrateContent') + num('fatContent') > 0 ? { kcal, protein: num('proteinContent'), carbs: num('carbohydrateContent'), sugar: num('sugarContent'), fat: num('fatContent'), saturated: num('saturatedFatContent'), fibre: num('fiberContent'), salt: Math.round(mg('sodiumContent') * 25) / 10 } : null;
     const y = list(r.recipeYield).map(x => String(x).match(/\d+/)).find(Boolean);
     return {
       title: plain(r.name).replace(/\n/g, ' ').slice(0, 200) || 'Untitled recipe', servings: y ? Math.min(99, Math.max(1, +y[0])) : null,
       minutes: mins(r.totalTime) || mins(r.prepTime) + mins(r.cookTime) || null,
-      ingredients: lines.map(l => T.ingredient(l, lang)), steps, image: cover, video_url: vid ? 'https://youtu.be/' + vid.id : ''
+      ingredients: lines.map(l => T.ingredient(l, lang)), steps, image: cover, food, video_url: vid ? 'https://youtu.be/' + vid.id : ''
     };
   }
   const text = html => { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,nav,footer,noscript,svg').forEach(x => x.remove()); return plain(d.body.innerHTML).slice(0, 60000); };
