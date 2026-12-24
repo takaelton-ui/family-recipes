@@ -286,7 +286,7 @@
         <div class="sheet"><div class="wrap"><h1>${esc(r.title)}</h1><p class="who">${faces(r)}${r.owner_id ? esc(ownerName(r)) + "'s recipe" : 'Our recipe'}</p>
         ${r.category || r.cuisine || r.tags.length ? `<div class="tags">${[['cat', r.category], ['cuisine', r.cuisine], ...r.tags.map(t => ['tag', t])].filter(x => x[1]).map(([k, v]) => `<button data-do="jump" data-k="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''}
         ${F.did(r)}<div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
-        <div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>${portions(r)}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
+        ${F.gapBox(r)}<div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>${portions(r)}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
         <div class="adj">${r.ingredients.some(i => !i.head && T.numbers(i.amount).length) ? `<button class="link" data-do="${ui.k[r.id] ? 'unscale' : 'scale'}">${ui.k[r.id] ? 'Back to the normal amounts' : 'We have a different amount'}</button>` : ''}${mixed(r) ? `<button class="link" data-do="metric">${ui.metric ? 'Show as written, in cups or °F' : 'Show in grams and °C'}</button>` : ''}</div>${homeBox(r)}${r.ingredients.length ? ingList(r, factor(r), stocked()) + planBtn(r) : safeUrl(r.source_url) ? `<p>Only the link was saved so far.</p>${S.demo ? '' : '<button class="btn" data-do="fill">Get the recipe from the website</button>'}` : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
         <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}` : ''}${r.steps.length ? `<h2>Method</h2>${F.ovenBtn(K.oven(r.steps).main)}<ol class="method">${(needs => r.steps.map((x, i) => `<li><span>${esc(words(x.text))}${needLine(needs[i])}${shot(x)}</span></li>`).join(''))(stepNeeds(r))}</ol>` : ''}
         ${r.notes ? `<h2>Notes</h2><p class="notes">${linked(words(r.notes))}</p>` : ''}
@@ -901,7 +901,7 @@
       await S.learn([{ en, nl, grp: f.elements.grp.value, same_as: same }]); await reload(); toast(same ? 'Merged into ' + f.elements.same.value : 'Saved ' + en); return back();
     }
   };
-  F = window.Family({ S, db, ui, P, T, esc, $, $$, icon, bar, tabs, picture, face, member, score, time, go, back, again, home, top, toast, fail, ask, sheet, lists, reload, lacks, stocked, atHome, usage, itemKey, planned, kept, factor, portions, amt, words, card, mainsOf, root, NEED_SQL, CATS });
+  F = window.Family({ S, db, ui, P, T, esc, $, $$, icon, bar, tabs, picture, face, member, score, time, go, back, again, home, top, toast, fail, ask, sheet, lists, reload, lacks, stocked, atHome, usage, itemKey, planned, kept, factor, portions, amt, words, card, mainsOf, openDraft, linkOnly, stockKey, seen, shopsOf, picOrAdd, root, NEED_SQL, CATS });
   Object.assign(views, F.views); Object.assign(acts, F.acts); Object.assign(forms, F.forms);
   root.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('.btn:not([type])', e.target), () => forms[e.target.dataset.form](e.target)); });
 
@@ -921,7 +921,7 @@
   document.addEventListener('click', e => { const a = e.target.closest('a[data-sent]'); if (a) { ui.sent = a.dataset.sent; setTimeout(() => { if (top().v === 'ah') again(); }, 800); } });
   // While the grocery list is open, show what the other phone ticks.
   setInterval(() => { if (S.demo || !S.me || document.hidden || top().v !== 'groceries' || !db.groceries || $('dialog') || (document.activeElement || {}).name === 'line') return; const was = JSON.stringify([db.stock, db.plan, db.groceries]); lists().then(() => { if (top().v === 'groceries' && !$('dialog') && was !== JSON.stringify([db.stock, db.plan, db.groceries])) again(); }).catch(() => {}); }, 15000);
-  const LIVE = ['home', 'recipe', 'pantry', 'groceries', 'ah', 'week', 'books', 'book', 'diary', 'votes', 'useup'];
+  const LIVE = ['home', 'recipe', 'pantry', 'groceries', 'ah', 'week', 'books', 'book', 'diary', 'votes', 'useup', 'todo'];
   // Fetch changes made on the other phone when the app comes back into view.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && LIVE.includes(top().v)) reload().then(() => { if (LIVE.includes(top().v) && !['q', 'iq'].includes((document.activeElement || {}).id) && (document.activeElement || {}).name !== 'line') again(); }).catch(console.error); });
 
