@@ -5,16 +5,18 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `parse.js` reads recipe text in English or Dutch and suggests ingredient names in the other language
 - `ingredients.js` is the master ingredient list, English and Dutch, by supermarket group
 - `store.js` talks to Supabase and OneNote; without settings in `config.js` the app runs as a demo
+- `groceries.js` works out the grocery list from the planned recipes and what is at home
 - `web.js` reads recipe websites (ingredients, steps, step photos, YouTube video)
 - `supabase/functions/fetch-page` fetches a website for a signed-in member
 - `art.js` draws a dish for recipes without a photo
 - `app.js` and `style.css` hold the screens
 - `supabase/003_stock.sql` adds the list of what is at home, with a status per product
+- `supabase/004_groceries.sql` adds the planned recipes and the grocery list
 - `supabase/001_recipes.sql` creates the tables, the access rules and private photo storage
 
 ## Setup
 
-1. Run `supabase/001_recipes.sql`, `002_organize.sql` and `003_stock.sql`, in that order, in a new Supabase project.
+1. Run `supabase/001_recipes.sql`, `002_organize.sql`, `003_stock.sql` and `004_groceries.sql`, in that order, in a new Supabase project.
    Deploy the `fetch-page` function with JWT verification on.
 2. In Supabase, turn off new sign-ups and add one user per person (Authentication > Users).
 3. Add each user to `public.members` with a name and colour. Only listed people can see anything.

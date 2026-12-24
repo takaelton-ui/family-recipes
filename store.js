@@ -33,10 +33,12 @@
     let ratings = [['d1', 'a', 5], ['d1', 'b', 4], ['d2', 'b', 5], ['d3', 'a', 4], ['d4', 'a', 4], ['d4', 'b', 5]].map(([recipe_id, user_id, stars]) => ({ recipe_id, user_id, stars }));
     const st = (en, nl, brand, grp, status, counts, swap) => ({ id: 's' + ++n, en, nl, brand, grp, status, counts: counts || en.toLowerCase(), swap: swap || '', note: '' });
     let stock = [st('Olive oil', 'Olijfolie', '', 'Oils and vinegar', 'low'), st('Dried thyme', 'Gedroogde tijm', '', 'Spices and seasoning', 'in', '', 'thyme'), st('Ground cumin', 'Gemalen komijn', '', 'Spices and seasoning', 'in', 'cumin'), st('Cinnamon', 'Kaneel', '', 'Spices and seasoning', 'in'), st('Flour', 'Bloem', '', 'Baking', 'in'), st('Raw cane sugar', 'Ruwe rietsuiker', '', 'Baking', 'in', 'cane sugar', 'sugar'), st('Mustard', 'Mosterd', '', 'Sauces and spreads', 'out'), st('Vegetable stock cubes', 'Groentebouillon', '', 'Spices and seasoning', 'in', 'stock cubes'), st('Red lentils', 'Rode linzen', '', 'Grains and pasta', 'in'), st('Onions', 'Uien', '', 'Vegetables', 'in')];
+    let plan = [{ recipe_id: 'd4', servings: 6 }], groceries = [];
     const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
     return {
       demo: true, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
-      load: async () => copy({ members, recipes, ratings, names, stock }),
+      load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries }),
+      loadLists: async () => copy({ stock, plan, groceries }),
       save: async (r, id) => {
         if (id) { const x = recipes.find(y => y.id === id); Object.assign(x, copy(pick(r))); return id; }
         const x = { ...mk('', null, 4, null, [], []), ...copy(pick(r)) }; recipes.push(x); return x.id;
@@ -45,6 +47,10 @@
       rate: async (id, stars) => { ratings = ratings.filter(x => !(x.recipe_id === id && x.user_id === 'a')); if (stars) ratings.push({ recipe_id: id, user_id: 'a', stars }); },
       learn: async xs => { for (const x of xs) { const o = names.find(y => y.en === x.en); if (o) Object.assign(o, x); else names.push({ grp: '', same_as: '', ...x }); } },
       stockSave: async x => { const o = x.id && stock.find(y => y.id === x.id); if (o) Object.assign(o, x); else stock.push({ nl: '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '', ...x, id: 's' + ++n }); },
+      planSave: async (recipe_id, servings) => { const o = plan.find(x => x.recipe_id === recipe_id); if (o) o.servings = servings; else plan.push({ recipe_id, servings }); },
+      planDrop: async ids => { plan = plan.filter(x => !ids.includes(x.recipe_id)); },
+      groceriesSave: async xs => { for (const x of xs) { const o = groceries.find(y => y.key === x.key); if (o) Object.assign(o, x); else groceries.push({ en: '', nl: '', grp: 'Other', amount: '', wanted: false, done: false, hidden: false, ...x }); } },
+      groceriesDrop: async keys => { groceries = groceries.filter(x => !keys.includes(x.key)); },
       stockDrop: async id => { stock = stock.filter(x => x.id !== id); },
       addPhoto: async f => { const p = 'p' + ++n; photos.set(p, URL.createObjectURL(await shrink(f))); return p; },
       dropPhoto: async () => {}, photoUrls: async ps => Object.fromEntries(ps.map(p => [p, photos.get(p) || window.DishArt.scene(p.slice(5))]))
@@ -61,6 +67,7 @@
         const rows = ok(await q.range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out;
       }
     }
+    const maybe = (table, order) => all(table, order).catch(e => { if (/update from Claude/.test(e.message)) return null; throw e; }); // null: the table is not there yet
     const s = {
       demo: false, me: null,
       session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; return !!session; },
@@ -68,9 +75,14 @@
       signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; },
       password: async password => { ok(await sb.auth.updateUser({ password })); },
       load: async () => {
-        const [members, recipes, ratings, names, stock] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), all('stock', ['en', 'id']).catch(e => { if (/update from Claude/.test(e.message)) return null; throw e; })]); // null: the table is not there yet
-        return { members, recipes, ratings, names, stock };
+        const [members, recipes, ratings, names, lists] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), s.loadLists()]);
+        return { members, recipes, ratings, names, ...lists };
       },
+      loadLists: async () => { const [stock, plan, groceries] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key'])]); return { stock, plan: groceries && plan, groceries }; },
+      planSave: async (recipe_id, servings) => { ok(await sb.from('plan').upsert({ recipe_id, servings })); },
+      planDrop: async ids => { if (ids.length) ok(await sb.from('plan').delete().in('recipe_id', ids)); },
+      groceriesSave: async xs => { for (const x of xs) ok(await sb.from('groceries').upsert(x)); },
+      groceriesDrop: async keys => { for (let i = 0; i < keys.length; i += 50) ok(await sb.from('groceries').delete().in('key', keys.slice(i, i + 50))); },
       save: async (r, id) => ok(id ? await sb.from('recipes').update(pick(r)).eq('id', id).select('id').single() : await sb.from('recipes').insert(pick(r)).select('id').single()).id,
       remove: async id => { ok(await sb.from('recipes').delete().eq('id', id)); },
       rate: async (id, stars) => { ok(stars ? await sb.from('ratings').upsert({ recipe_id: id, user_id: s.me, stars }) : await sb.from('ratings').delete().eq('recipe_id', id).eq('user_id', s.me)); },

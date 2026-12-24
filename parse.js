@@ -119,6 +119,8 @@ yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist
     return parts.map(n => show(n * factor, u)).join('–');
   }
 
+  const amount = a => { const p = String(a || '').split(/\s?(?:-|–|\bto\b|\btot\b|à)\s?/).map(num); return p.some(isNaN) ? 0 : Math.max(...p); }; // the higher end of a range
+
   const clean = s => s.replace(/\u00a0/g, ' ').replace(/[▢✔️👉]/gu, ' ').replace(/^[\s•·▪◦●○*□☐☑✓–—-]+(?=\S)/, '').replace(/\s+/g, ' ').trim();
 
   function ingredient(line, lang) {
@@ -236,5 +238,5 @@ yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist
     return { title: (doc.title || '').trim(), text: out.join('\n'), images: imgs };
   }
 
-  root.RecipeText = { recipe, ingredient, scale, toDutch, toEnglish, learn, htmlToPage, language, norm, count: WORDS.split(';').length };
+  root.RecipeText = { recipe, ingredient, scale, amount, toDutch, toEnglish, learn, htmlToPage, language, norm, count: WORDS.split(';').length };
 })(typeof window === 'undefined' ? globalThis : window);
