@@ -328,8 +328,9 @@
   function card(r) { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${stocked() && (ui.sort === 'home' || ui.f.miss) && sayMiss(r) ? `<span class="miss">${sayMiss(r)}</span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}${!s && !r.minutes && r.category ? `<span>${esc(r.category)}</span>` : ''}</span></span></button>`; }
   const nameOf = k => { const u = usage().by.get(k); return u ? u.item.en : k; };
   // The cover story: another recipe with a good photo every day.
+  const notLead = () => { try { return JSON.parse(localStorage.getItem('notlead') || '[]'); } catch (e) { return []; } };
   function lead(show) {
-    const box = $('#lead'), day = Math.floor(Date.now() / 864e5), xs = show ? db.recipes.filter(r => db.photos[r.photo_path]) : [];
+    const box = $('#lead'), day = Math.floor(Date.now() / 864e5), off = notLead(), xs = show ? db.recipes.filter(r => db.photos[r.photo_path] && r.category !== 'Ideas' && !off.includes(r.id)) : [];
     if (!xs.length) { box.innerHTML = ''; return; }
     if (box.firstChild) return;
     let k = 0;
@@ -338,7 +339,7 @@
       const r = xs[(day * 7 + k++ * 13) % xs.length], im = new Image();
       im.onerror = next;
       im.onload = () => { if (im.naturalWidth < 460 || im.naturalHeight < 300) return next(); if (!box.isConnected || box.firstChild || ui.q || active(ui.f) || ui.f.cat || ui.owner !== 'all') return;
-        box.innerHTML = `<button class="lead" data-do="open" data-id="${esc(r.id)}"><span class="shotbox"></span><span class="said"><b>${esc(r.title)}</b><span>${esc([r.cuisine, r.category, r.minutes ? time(r.minutes) : ''].filter(Boolean).join(', '))}</span></span></button>`; im.alt = ''; $('.shotbox', box).append(im); };
+        box.innerHTML = `<button class="lead" data-do="open" data-id="${esc(r.id)}"><span class="shotbox"></span><span class="said"><b>${esc(r.title)}</b><span>${esc([r.cuisine, r.category, r.minutes ? time(r.minutes) : ''].filter(Boolean).join(', '))}</span></span></button><button class="link other" data-do="unlead" data-id="${esc(r.id)}">Not this one, show another</button>`; im.alt = ''; $('.shotbox', box).append(im); };
       im.src = db.photos[r.photo_path];
     };
     next();
@@ -640,6 +641,7 @@
     cook: () => { ui.step = 0; go('cook', { id: top().id }); return awake(); },
     next: () => turn(1), prev: () => turn(-1),
     play: b => { const f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + b.dataset.v + '?autoplay=1&playsinline=1&rel=0' + (+b.dataset.t ? '&start=' + b.dataset.t : ''); f.title = 'Recipe video'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; b.parentNode.replaceChildren(f); },
+    unlead: b => { try { localStorage.setItem('notlead', JSON.stringify([...notLead(), b.dataset.id].slice(-300))); } catch (e) { /* private browsing: only for now */ } $('#lead').innerHTML = ''; lead(true); },
     web: () => go('web'), scan: () => go('scan'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
     timer: b => startTimer(+b.dataset.m),
     back: () => { if (top().v === 'edit' && ui.queue.length) return leave().then(ok => { if (ok) { ui.queue = []; stack.pop(); render(); scrollTo(0, 0); } }); return back(); },
