@@ -25,7 +25,9 @@
     close: 'M6 6l12 12M18 6L6 18', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2', play: 'M7 4.500v15l12-7.500z', note: 'M6 3h13v18H6zM3 7h5M3 12h5M3 17h5M11 8h5M11 12h5', paste: 'M8 4h8v4H8zM8 6H5v15h14V6h-3M9 13h6M9 17h4', globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21M12 3c-3 3-3.500 6-3.500 9S9 18 12 21', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3', photo: 'M3 8h4l2-3h6l2 3h4v11H3zM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7'
   };
   const icon = k => `<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg>`;
-  const face = m => `<span class="av" style="--c:${esc(m.color)}" aria-hidden="true">${esc([...m.name][0].toUpperCase())}</span>`;
+  // One letter, or two when both names start the same, such as El and Ed.
+  const initials = m => { const a = [...m.name], same = db.members.some(o => o !== m && [...o.name][0].toUpperCase() === a[0].toUpperCase()); return a[0].toUpperCase() + (same && a[1] ? a[1].toLowerCase() : ''); };
+  const face = m => `<span class="av" style="--c:${esc(m.color)}" aria-hidden="true">${esc(initials(m))}</span>`;
   const faces = r => `<span class="avs">${(r.owner_id ? db.members.filter(m => m.user_id === r.owner_id) : db.members).map(face).join('')}</span>`;
   let toastTimer;
   function toast(msg, bad) { toastBox.textContent = msg; toastBox.className = 'on' + (bad ? ' bad' : ''); clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.className = ''; }, bad ? 7000 : 3200); }
