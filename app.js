@@ -763,4 +763,19 @@
   setInterval(() => { if (S.demo || !S.me || document.hidden || top().v !== 'groceries' || !db.groceries || $('dialog') || (document.activeElement || {}).name === 'line') return; const was = JSON.stringify([db.stock, db.plan, db.groceries]); lists().then(() => { if (top().v === 'groceries' && !$('dialog') && was !== JSON.stringify([db.stock, db.plan, db.groceries])) again(); }).catch(() => {}); }, 15000);
   // Fetch changes made on the other phone when the app comes back into view.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && ['home', 'recipe', 'pantry', 'groceries', 'ah'].includes(top().v)) reload().then(() => { if (['home', 'recipe', 'pantry', 'groceries', 'ah'].includes(top().v) && !['q', 'iq'].includes((document.activeElement || {}).id) && (document.activeElement || {}).name !== 'line') again(); }).catch(console.error); });
+
+  // Browsers keep old files for a while. When a newer version is online, the app loads it by itself.
+  let looked = 0;
+  async function fresh() {
+    if (!window.APP_VERSION || S.demo || Date.now() - looked < 60000) return;
+    looked = Date.now();
+    try {
+      const r = await fetch('version.txt?t=' + looked, { cache: 'no-store' }), v = r.ok ? (await r.text()).trim() : '';
+      if (!/^\w{8}$/.test(v) || v === window.APP_VERSION || dirty || top().v === 'cook' || top().v === 'edit') return;
+      if (sessionStorage.getItem('v') === v) return; // tried already, so do not keep reloading
+      sessionStorage.setItem('v', v); location.replace('./?v=' + v);
+    } catch (e) { /* offline, or no storage: stay on this version */ }
+  }
+  fresh();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); });
 })();
