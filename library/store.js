@@ -59,7 +59,7 @@ window.LibraryStore = (function () {
       let pic = await shrink(file, 1600);
       try {
         const data = await new Promise(done => { const f = new FileReader(); f.onload = () => done(f.result.split(',')[1]); f.readAsDataURL(pic); });
-        const { data: d } = await sb.functions.invoke('library', { body: { edges: data } }), b = d && d.box;
+        const { data: d } = await Promise.race([sb.functions.invoke('library', { body: { edges: data } }), new Promise(ok => setTimeout(ok, 25000, {}))]), b = d && d.box; // no answer in time: keep the whole photo
         if (b && b.every(n => n >= 0 && n <= 1000) && b[2] - b[0] > 250 && b[3] - b[1] > 200) pic = await shrink(pic, 1000, b); else pic = await shrink(pic, 1000);
       } catch { pic = await shrink(pic, 1000); }
       const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, pic, { contentType: 'image/jpeg', cacheControl: '31536000' })); await sign(['photo:' + p]); return 'photo:' + p;

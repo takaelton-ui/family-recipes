@@ -29,6 +29,7 @@ const size = b => { const n = hash(words(b.title) + 'size'), long = b.title.leng
 let ready = false, dead = '';
 let books = [], home = {people: [], shelves: []}, all = false, busy = null, lending = false;
 let ui = {kind: 'book', tab: 'library', q: '', look: 'spines', group: 'shelf', open: false, f: {}};
+try { const l = localStorage.getItem('library-look'); if (['spines', 'covers', 'list'].includes(l)) ui.look = l; } catch { /* no storage */ }
 let stack = [], draft = null, picks = null;               // screens on top of a tab
 const shelves = () => home.shelves || [], people = () => home.people || [];
 const shelfName = id => shelves().find(s => s.id === id)?.name || '';
@@ -81,6 +82,7 @@ const spine = b => `<div class="slot"><button class="spine${b.loan ? ' out' : ''
 const box = b => `<button class="spine box${b.loan ? ' out' : ''}" style="${cloth(b)}" data-a="book" data-id="${h(b.id)}"><b>${h(b.title)}</b><i>${h(b.loan ? 'Lent to ' + b.loan.to : [range(b), b.mins ? b.mins + ' min' : ''].filter(Boolean).join(' · '))}</i></button>`;
 const boxes = l => { let o = ''; for (let i = 0; i < l.length; i += 3) o += `<div class="slot pile">${l.slice(i, i + 3).map(box).join('')}</div>`; return o; };
 const pic = b => coverOk(b.cover) && S.coverLink(b.cover) ? `<img src="${h(S.coverLink(b.cover))}" alt="" loading="lazy">` : '';
+const front = b => `<button class="face" data-a="book" data-id="${h(b.id)}" aria-label="${h(b.title)}"><span class="cover${isGame(b) ? ' lid' : ''}" style="${cloth(b)}"><b>${h(short(b))}</b><i>${h(b.loan ? 'Lent to ' + b.loan.to : last(b.authors))}</i>${pic(b)}</span></button>`;
 const line = b => `<button class="li" data-a="book" data-id="${h(b.id)}"><span class="mini" style="${cloth(b)}">${pic(b)}</span><span><b>${h(b.title)}</b><span class="soft">${h([isGame(b) ? play(b) : b.authors, b.want ? '' : shelfName(b.shelf)].filter(Boolean).join(' · '))}</span>${b.loan ? `<span class="soft${b.loan.due && b.loan.due < today() ? ' warn' : ''}">Lent to ${h(b.loan.to)}${b.loan.due ? (b.loan.due < today() ? ', was due ' : ', due ') + day(b.loan.due) : ' since ' + day(b.loan.since)}</span>` : ''}</span><span class="soft">${h(b.year)}</span></button>`;
 const opts = (list, v, none) => (none != null ? `<option value="">${h(none)}</option>` : '') + list.map(o => { const [k, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${h(k)}"${k === v ? ' selected' : ''}>${h(t)}</option>`; }).join('');
 const shelfOpts = v => opts(shelves().map(s => [s.id, s.name]), v, 'No shelf yet') + '<option value="+">New shelf…</option>';
@@ -114,7 +116,7 @@ function results() {
     const m = new Map(); if (ui.group === 'shelf' || ui.kind === 'game') shelves().forEach(s => m.set(s.name, [])); 
     for (const b of list) { const k = key(b); m.has(k) || m.set(k, []); m.get(k).push(b); }
     let g = [...m].filter(x => x[1].length); if (ui.group !== 'shelf' && ui.kind !== 'game') g.sort((a, b) => a[0].localeCompare(b[0]));
-    html = g.map(([k, l]) => `<section class="grp"><h2>${h(k)} <span class="soft">${l.length}</span></h2>${ui.look === 'spines' ? `<div class="case">${ui.kind === 'game' ? boxes(l) : l.map(spine).join('')}</div>` : l.map(line).join('')}</section>`).join('');
+    html = g.map(([k, l]) => `<section class="grp"><h2>${h(k)} <span class="soft">${l.length}</span></h2>${ui.look === 'spines' ? `<div class="case">${ui.kind === 'game' ? boxes(l) : l.map(spine).join('')}</div>` : ui.look === 'covers' ? `<div class="wall">${l.map(front).join('')}</div>` : l.map(line).join('')}</section>`).join('');
   }
   el.innerHTML = html + (total > list.length ? `<button class="btn second" data-a="all">Show all ${total}</button>` : '');
 }
@@ -124,7 +126,7 @@ function drawHome() {
   app.innerHTML = `<header class="top"><div class="wrap"><div class="row"><h1>${lib ? 'Our Library' : ui.tab === 'lent' ? 'Lent Out' : 'Wish List'}</h1><span style="display:flex;flex:none">${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${FamilyApps.icon}</button>` : ''}<button class="icon" data-a="settings" aria-label="Shelves and settings">${ico.gear}</button></span></div>
   ${lib ? `<div class="kinds">${[['book', 'Books'], ['game', 'Games']].map(([k, t]) => `<button data-a="kind" data-v="${k}" aria-pressed="${ui.kind === k}">${t}</button>`).join('')}</div>` : ''}
   <div class="search">${ico.find}<input id="q" type="search" value="${h(ui.q)}" placeholder="${lib && ui.kind === 'game' ? 'Game or shelf…' : 'Title, author, shelf…'}" aria-label="Search the library" autocomplete="off"></div><p id="count" role="status"></p></div></header>
-  <main class="wrap">${lib ? `<div class="tools"><button data-a="look" data-v="spines" aria-pressed="${ui.look === 'spines'}">Shelves</button><button data-a="look" data-v="list" aria-pressed="${ui.look === 'list'}">List</button>${ui.kind === 'game' ? '' : `<select id="group" aria-label="Group books by">${opts([['shelf','By shelf'],['author','By author'],['genre','By genre'],['language','By language']], ui.group)}</select><button data-a="filters" aria-expanded="${ui.open}" aria-pressed="${n > 0}">Filter${n ? ` (${n})` : ''}</button>`}${n ? '<button data-a="clear">Clear</button>' : ''}</div>
+  <main class="wrap">${lib ? `<div class="tools"><button data-a="look" data-v="spines" aria-pressed="${ui.look === 'spines'}">Shelves</button><button data-a="look" data-v="covers" aria-pressed="${ui.look === 'covers'}">Covers</button><button data-a="look" data-v="list" aria-pressed="${ui.look === 'list'}">List</button>${ui.kind === 'game' ? '' : `<select id="group" aria-label="Group books by">${opts([['shelf','By shelf'],['author','By author'],['genre','By genre'],['language','By language']], ui.group)}</select><button data-a="filters" aria-expanded="${ui.open}" aria-pressed="${n > 0}">Filter${n ? ` (${n})` : ''}</button>`}${n ? '<button data-a="clear">Clear</button>' : ''}</div>
   ${ui.kind === 'game' ? `<div class="filters">${sel('g1', 'players', 'Players', [1, 2, 3, 4, 5, 6, 7, 8, 10].map(x => [String(x), x === 1 ? '1 player' : x + ' players']))}${sel('g2', 'time', 'Time', [['20', 'Up to 20 min'], ['45', 'Up to 45 min'], ['60', 'Up to 1 hour'], ['120', 'Up to 2 hours']])}${sel('g3', 'age', 'Youngest player', [4, 6, 8, 10, 12, 14].map(x => [String(x), 'Age ' + x]))}</div>` : ui.open ? `<div class="filters">${sel('f1', 'read', 'Reading', people().flatMap(p => [['reading:' + p.id, p.name + ' is reading'], ['read:' + p.id, p.name + ' has read'], ['un:' + p.id, p.name + ' has not read']]))}${sel('f2', 'genre', 'Genre', uniq('genre'))}${sel('f3', 'language', 'Language', uniq('language'))}${sel('f4', 'owner', 'Belongs to', people().map(p => [p.id, p.name]))}</div>` : ''}` : ''}<div id="results"></div></main>
   <nav class="tabs"><div>${[['library','Library','shelf'],['lent','Lent out','lent'],['wish','Wish list','wish']].map(([k, t, i]) => `<button data-a="tab" data-v="${k}"${ui.tab === k ? ' aria-current="page"' : ''}>${ico[i]}${t}</button>`).join('')}<button class="fab" data-a="add">${ico.plus}Add</button></div></nav>`;
   results();
@@ -140,7 +142,7 @@ function drawBook(id) {
     : lending ? `<form class="panel" id="lend"><label class="f">Lent to<input id="l-to" required maxlength="80" autocomplete="off"></label><div class="two"><label class="f">Lent on<input id="l-on" type="date" required value="${today()}"></label><label class="f">Due back (optional)<input id="l-due" type="date" min="${today()}"></label></div><button class="btn">Save loan</button></form>`
     : `<button class="btn second" data-a="lend">${ico.lent}Lend this ${g ? 'game' : 'book'}</button>`}
   ${g && !b.want ? `<button class="btn" data-a="played">We played it today</button>` : ''}
-  ${!g && (!b.cover || !b.summary) ? `<button class="btn second" data-a="edit">${ico.cam}Add photos of the front and back</button>` : ''}
+  ${photoBox(b)}
   <dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>
   ${b.notes ? `<p class="notes panel">${h(b.notes)}</p>` : ''}
   ${b.summary ? `<section><h2 style="margin-bottom:8px">About the ${g ? 'game' : 'book'}</h2><p class="notes">${h(b.summary)}</p>${b.summaryFrom ? `<p class="soft">${b.summaryFrom === 'your photo' ? 'Summarised from your photo of the back cover' : h(b.summaryFrom)}</p>` : ''}</section>` : ''}
@@ -152,12 +154,38 @@ function drawBook(id) {
   <button class="btn plain" data-a="remove">Remove from the library</button></main>`;
 }
 
+/* ---- photos of a book: each one saves itself, whatever screen is open by then ---- */
+const shots = {};                                            // book id -> {front, back}: what is happening, in words
+const picker = Object.assign(document.createElement('input'), {type: 'file', accept: 'image/*', id: 'shot'}); picker.style.cssText = 'position:fixed;left:-99px;width:1px;opacity:0'; picker.tabIndex = -1; picker.setAttribute('aria-hidden', 'true'); document.body.append(picker);
+let aim = null;                                              // the picker stays outside the screens, so a redraw cannot lose the photo
+picker.addEventListener('change', () => { const f = picker.files[0], a = aim; picker.value = ''; if (f && a) shoot(a.id, a.side, f); });
+const say = (id, side, m) => { (shots[id] ||= {})[side] = m; const el = $('#shots'); if (el && top()?.v === 'book' && top().id === id) { const b = byId(id); if (b) el.outerHTML = photoBox(b); } };
+function photoBox(b) {
+  const st = shots[b.id] || {}, busyNow = x => /…$/.test(x || ''), part = (side, label, done) => `<div class="shotrow"><button class="btn${done ? ' second' : ''}" data-a="shoot" data-side="${side}"${busyNow(st[side]) ? ' disabled' : ''}>${ico.cam}${label}</button>${st[side] ? `<p class="${/^Not/.test(st[side]) ? 'warn' : 'soft'}" role="status">${h(st[side])}</p>` : ''}</div>`;
+  if (b.cover && b.summary && !st.front && !st.back) return `<div id="shots"><button class="link" data-a="shoot" data-side="front">Change the cover photo</button></div>`;
+  return `<section class="panel" id="shots"><p>${b.cover ? 'The back of the book fills in the summary, the author and the ISBN.' : isGame(b) ? 'A photo of the box becomes the cover.' : 'The front becomes the cover. The back fills in the summary, the author and the ISBN.'} Photos are saved straight away.</p>${part('front', b.cover ? 'Change the front' : isGame(b) ? 'Photo of the box' : 'Photo of the front', b.cover)}${isGame(b) ? '' : part('back', b.summary ? 'Photo of the back again' : 'Photo of the back', b.summary)}</section>`;
+}
+async function shoot(id, side, file) {
+  try {
+    if (side === 'front') { say(id, side, 'Saving the cover…'); await S.change(id, {cover: await S.addCover(file)}); say(id, side, 'Cover saved.'); }
+    else {
+      say(id, side, 'Reading the back…'); const x = (await S.readPhoto(await tiles(file)))[0], b = byId(id); if (!b) return;
+      const y = x ? tidy({...x, summaryFrom: 'your photo'}) : {}, add = {}, got = [];
+      for (const [f, n] of [['authors', 'author'], ['summary', 'summary'], ['isbn', 'ISBN'], ['publisher', 'publisher'], ['year', 'year']]) if (!b[f] && y[f]) { add[f] = y[f]; if (f === 'summary') add.summaryFrom = 'your photo'; got.push(n); }
+      if (got.length) await S.change(id, add);
+      const w = writers({...b, ...add})[0]; if (x?.aboutAuthor && w && !home.authors?.[w]?.about) { await S.author(w, {about: long(x.aboutAuthor, 1000), from: 'your photo'}); got.push('about the author'); }
+      say(id, side, got.length ? `Saved from the back: ${got.join(', ')}.` : 'Not much to add from this photo. If something is missing, try closer and with less shine.');
+    }
+    await refresh();
+  } catch (e) { say(id, side, 'Not saved. ' + e.message); }
+}
+
 /* ---- edit ---- */
 function drawEdit() {
   const b = draft, g = isGame(b), i = (k, t, x = '') => `<label class="f">${t}<input id="e-${k}" data-d="${k}" value="${h(b[k] || '')}" ${x}></label>`;
   app.innerHTML = bar((b.id ? 'Edit ' : 'New ') + (g ? 'game' : 'book')) + `<form class="page" id="edit" autocomplete="off">
   ${b.source ? `<p class="soft">${h(b.source)}</p>` : ''}<p class="warn" id="dup"></p>
-  <div class="panel shots"><span class="mini" id="e-pic" style="${cloth(b)}">${pic(b)}</span><div><p class="soft" id="e-shot" role="status">${b.cover ? 'Take a new photo to change the cover.' : 'The front becomes the cover.'}${g ? '' : ' The back fills in the summary, the author and the ISBN.'}</p><div style="display:flex;flex-wrap:wrap;gap:0 22px"><label class="link shot">${ico.cam}Photo of the front<input id="e-cover" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label>${g ? '' : `<label class="link shot">${ico.cam}Photo of the back<input id="e-back" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label>`}</div></div></div>
+  ${b.id ? '' : `<div class="panel shots"><span class="mini" id="e-pic" style="${cloth(b)}">${pic(b)}</span><div><p class="soft" id="e-shot" role="status">${b.cover ? 'Take a new photo to change the cover.' : 'The front becomes the cover.'}${g ? '' : ' The back fills in the summary, the author and the ISBN.'}</p><div style="display:flex;flex-wrap:wrap;gap:0 22px"><label class="link shot">${ico.cam}Photo of the front<input id="e-cover" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label>${g ? '' : `<label class="link shot">${ico.cam}Photo of the back<input id="e-back" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label>`}</div></div></div>`}
   <label class="f">Kind<select id="e-kind" data-d="kind">${opts([['book', 'Book'], ['game', 'Game']], b.kind)}</select></label>${i('title', g ? 'Name of the game' : 'Title', 'required maxlength="200"')}${g ? '' : i('authors', 'Author', 'maxlength="200"')}
   ${g ? `<div class="two">${i('minP', 'Fewest players', 'inputmode="numeric" maxlength="2"')}${i('maxP', 'Most players', 'inputmode="numeric" maxlength="2"')}</div><div class="two">${i('mins', 'Minutes to play', 'inputmode="numeric" maxlength="3"')}${i('age', 'Youngest age', 'inputmode="numeric" maxlength="2"')}</div>` : ''}
   <button type="button" class="btn second" data-a="lookup">${ico.find}Find the missing details</button>
@@ -195,7 +223,11 @@ async function tiles(file) {
 const redrawAdd = () => { if (top()?.v === 'add') drawAdd(); };
 function toPicks(list) {
   const rows = [];
-  for (const raw of Array.isArray(list) ? list : []) { const x = tidy(raw || {}); if (!x.title) continue; const k = x.kind + words(x.title) + '|' + words(last(x.authors)); const dup = rows.find(z => z.k === k || (z.kind === x.kind && words(z.title.split(':')[0]) === words(x.title.split(':')[0]) && (!z.authors || !x.authors || words(last(z.authors)) === words(last(x.authors))))); if (dup) { dup.about ||= long(raw.aboutAuthor, 1000); if (!dup.summary && x.summary) dup.summaryFrom = x.summaryFrom || 'your photo'; for (const f in x) if (!dup[f]) dup[f] = x[f]; continue; } const t = twin(x); rows.push({...x, k, file: raw.file, about: long(raw.aboutAuthor, 1000), summaryFrom: x.summary ? x.summaryFrom || 'your photo' : '', sure: raw.sure !== false, on: !t, had: t ? (t.want ? 'On your wish list' : 'Already in the library') : ''}); }
+  for (const raw of Array.isArray(list) ? list : []) { const x = tidy(raw || {}); if (!x.title) continue; const k = x.kind + words(x.title) + '|' + words(last(x.authors)); const dup = rows.find(z => z.k === k || (z.kind === x.kind && words(z.title.split(':')[0]) === words(x.title.split(':')[0]) && (!z.authors || !x.authors || words(last(z.authors)) === words(last(x.authors))))); if (dup) { dup.about ||= long(raw.aboutAuthor, 1000); if (!dup.summary && x.summary) dup.summaryFrom = x.summaryFrom || 'your photo'; for (const f in x) if (!dup[f]) dup[f] = x[f]; continue; } rows.push({...x, k, file: raw.file, about: long(raw.aboutAuthor, 1000), summaryFrom: x.summary ? x.summaryFrom || 'your photo' : '', sure: raw.sure !== false}); }
+  for (const r of rows) {
+    const t = twin(r), adds = !t ? [] : [[r.file && !t.cover, 'cover'], [r.summary && !t.summary, 'summary'], [r.isbn && !t.isbn, 'ISBN'], [r.about && !home.authors?.[writers(t)[0]]?.about, 'about the author']].filter(x => x[0]).map(x => x[1]);
+    r.on = !t || adds.length > 0; r.old = adds.length ? t.id : ''; r.had = !t ? '' : adds.length ? `You have this one. Adds: ${adds.join(', ')}` : t.want ? 'On your wish list' : 'Already in the library';
+  }
   return rows;
 }
 function review(rows) {
@@ -255,10 +287,16 @@ function drawReview() {
 const countPicks = () => { const n = picks.rows.filter(r => r.on && r.title.trim()).length, b = $('#p-go'); if (b) { b.disabled = !n; b.textContent = `Add ${n}`; } };
 async function savePicks() {
   const go = $('#p-go'), todo = picks.rows.filter(r => r.on && r.title.trim()); go.disabled = true; go.textContent = 'Saving…';
-  const rows = todo.map(r => { const {on, sure, had, k, about, file, ...x} = r; r.id ||= newId(); return {...blank(), ...x, id: r.id, title: r.title.trim(), authors: r.authors.trim(), want: picks.want, shelf: picks.want ? '' : picks.shelf, added: today()}; });
-  for (const [i, r] of todo.entries()) if (r.file && !rows[i].cover) { go.textContent = 'Saving the covers…'; try { rows[i].cover = r.cover = await S.addCover(r.file); } catch { /* the book is saved without a cover */ } }
-  if (!await save(async () => { await S.add(rows); for (const x of todo) { const w = writers(x)[0]; if (x.about && w && !home.authors?.[w]?.about) await S.author(w, {about: x.about, from: 'your photo'}); } })) { if (top()?.v === 'review') drawReview(); return; }
-  const want = picks.want; if (!todo.some(x => x.kind === ui.kind)) ui.kind = todo[0].kind; picks = null; stack = []; ui.tab = want ? 'wish' : 'library'; ui.q = ''; ui.f = {}; draw(); scrollTo(0, 0); toast(`${rows.length} added`);
+  const news = todo.filter(r => !r.old), olds = todo.filter(r => r.old); let failed = '';
+  for (const r of todo) if (r.file && !r.cover && !(r.old && byId(r.old)?.cover)) { go.textContent = `Saving the cover of ${r.title.slice(0, 24)}…`; try { r.cover = await S.addCover(r.file); } catch (e) { failed = e.message; } }
+  go.textContent = 'Saving…';
+  const rows = news.map(r => { const {on, sure, had, k, about, file, old, ...x} = r; r.id ||= newId(); return {...blank(), ...x, id: r.id, title: r.title.trim(), authors: r.authors.trim(), want: picks.want, shelf: picks.want ? '' : picks.shelf, added: today()}; });
+  if (!await save(async () => {
+    if (rows.length) await S.add(rows);
+    for (const r of olds) { const b = byId(r.old), add = {}; if (!b) continue; for (const f of ['cover', 'summary', 'isbn', 'publisher', 'year']) if (!b[f] && r[f]) { add[f] = r[f]; if (f === 'summary') add.summaryFrom = r.summaryFrom; } if (Object.keys(add).length) await S.change(b.id, add); }
+    for (const x of todo) { const w = writers(x.old ? byId(x.old) || x : x)[0]; if (x.about && w && !home.authors?.[w]?.about) await S.author(w, {about: x.about, from: 'your photo'}); }
+  })) { if (top()?.v === 'review') drawReview(); return; }
+  const want = picks.want; if (!todo.some(x => x.kind === ui.kind)) ui.kind = todo[0].kind; picks = null; stack = []; ui.tab = want ? 'wish' : 'library'; ui.q = ''; ui.f = {}; draw(); scrollTo(0, 0); toast(failed ? `Saved, but not every cover. ${failed}` : [rows.length && `${rows.length} added`, olds.length && `${olds.length} updated`].filter(Boolean).join(', '));
 }
 
 /* ---- settings ---- */
@@ -310,10 +348,11 @@ function askShelf(sel, set) {                                 // "New shelf…" 
 }
 const does = {
   back, add: () => go({v: 'add'}), settings: () => go({v: 'settings'}), book: d => go({v: 'book', id: d.id}), all: () => { all = true; results(); },
-  tab: d => { ui.tab = d.v; all = false; drawHome(); scrollTo(0, 0); }, look: d => { ui.look = d.v; drawHome(); }, filters: () => { ui.open = !ui.open; drawHome(); }, clear: () => { ui.f = {}; drawHome(); },
+  tab: d => { ui.tab = d.v; all = false; drawHome(); scrollTo(0, 0); }, look: d => { ui.look = d.v; try { localStorage.setItem('library-look', d.v); } catch { /* no storage */ } drawHome(); }, filters: () => { ui.open = !ui.open; drawHome(); }, clear: () => { ui.f = {}; drawHome(); },
   kind: d => { ui.kind = d.v; ui.f = {}; all = false; drawHome(); }, apps: () => FamilyApps.open('library'), hunt: findCovers, nohunt: async () => { hunt = null; await refresh(); drawSettings(); }, signout: async () => { await S.signOut().catch(() => {}); location.reload(); },
   played: async () => { const b = byId(top().id), old = b.played || []; if (old.includes(today())) { toast('Already noted for today.'); return; } if (await patch(b.id, {played: [...old, today()].slice(-200)})) toast('Noted. Have fun!', 'Undo', () => patch(b.id, {played: old})); },
-  hand: () => { draft = blank(); go({v: 'edit'}); }, edit: () => { const b = byId(top().id); draft = {...blank(), ...body(b), id: b.id}; go({v: 'edit'}); }, stop: () => { if (busy) busy.job.stopped = true; busy = null; redrawAdd(); },
+  hand: () => { draft = blank(); go({v: 'edit'}); }, shoot: d => { aim = {id: top().id, side: d.side}; picker.click(); },
+  edit: () => { const b = byId(top().id); draft = {...blank(), ...body(b), id: b.id, was: b.summary}; go({v: 'edit'}); }, stop: () => { if (busy) busy.job.stopped = true; busy = null; redrawAdd(); },
   lend: () => { lending = true; draw(); $('#l-to').focus(); },
   returned: async () => { const b = byId(top().id); if (await patch(b.id, {loan: null, loans: [...(b.loans || []), {to: b.loan.to, since: b.loan.since, back: today()}].slice(-50)})) toast('Welcome back on the shelf'); },
   got: async () => { const id = top().id; if (await patch(id, {want: false, added: today()})) { const b = byId(id); draft = {...blank(), ...body(b), id, want: false}; go({v: 'edit'}); toast('Moved to the library. Choose a shelf for it.'); } },
@@ -345,7 +384,7 @@ document.addEventListener('change', async e => {
   const t = e.target, d = t.dataset;
   if (t.id === 'group') { ui.group = t.value; results(); } else if (d.f) { ui.f[d.f] = t.value; drawHome(); }
   else if (t.id === 'photo') { const f = [...t.files].slice(0, 24); if (f.length) readPhotos(f); }
-  else if (t.id === 'e-cover' && t.files[0]) { const mine = draft; toast('Saving the photo…'); try { const c = await S.addCover(t.files[0]); if (draft === mine) { draft.cover = c; $('#e-pic').innerHTML = pic(draft); toast('New cover. Save to keep it.'); } } catch (x) { toast(x.message); } t.value = ''; }
+  else if (t.id === 'e-cover' && t.files[0]) { const mine = draft; t.disabled = true; const note = m => { const el = $('#e-shot'); if (el && draft === mine) el.textContent = m; }; note('Saving the photo…'); const save = $('.foot .btn'); save.disabled = true; try { const c = await S.addCover(t.files[0]); if (draft === mine) { draft.cover = c; $('#e-pic').innerHTML = pic(draft); note('The cover is ready. Tap Save book to keep it.'); } } catch (x) { note(x.message); } t.value = ''; t.disabled = false; save.disabled = false; }
   else if (t.id === 'e-back' && t.files[0]) {
     const mine = draft, say = m => { const el = $('#e-shot'); if (el && draft === mine) el.textContent = m; }; say('Reading the back…');
     try {
@@ -370,7 +409,8 @@ document.addEventListener('submit', async e => {
   if (id === 'edit') {
     if (!draft.title.trim()) return; const n = draft.isbn ? isbnOk(draft.isbn) : ''; if (draft.isbn && !n) { toast('That ISBN has a wrong digit. Please check it or leave it empty.'); return; }
     if (draft.year && !/^\d{4}$/.test(draft.year)) { toast('Please give the year as four digits.'); return; }
-    const {source, id: old, about, ...x} = draft, writer = writers(draft)[0], bid = old || newId(), data = {...x, ...tidy({...x, isbn: n}), notes: String(x.notes || '').trim().slice(0, 3000)}; if (data.want) data.shelf = ''; data.added ||= today();
+    const {source, id: old, about, was, ...x} = draft, writer = writers(draft)[0], bid = old || newId(), data = {...x, ...tidy({...x, isbn: n}), notes: String(x.notes || '').trim().slice(0, 3000)}; if (data.want) data.shelf = ''; data.added ||= today();
+    if (old) { if (!data.cover) delete data.cover; if (data.summary === (was || '')) { delete data.summary; delete data.summaryFrom; } } // a photo may have filled these in meanwhile
     const btn = $('.foot .btn', e.target); btn.disabled = true; let ok;
     if (old) { ok = await patch(old, Object.fromEntries(Object.entries(data).filter(([k]) => !['readers', 'loan', 'loans', 'played'].includes(k)))); } else ok = await put(bid, data);
     if (!ok) { btn.disabled = false; return; }
