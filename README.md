@@ -1,2 +1,20 @@
-# family-recipes
-Our family recipes
+# Family recipes
+
+A private recipe app for two people. Static files on GitHub Pages, data in Supabase, OneNote import through Microsoft Graph (read only).
+
+- `parse.js` reads recipe text in English or Dutch and suggests ingredient names in the other language
+- `store.js` talks to Supabase and OneNote; without settings in `config.js` the app runs as a demo
+- `web.js` reads recipe websites (ingredients, steps, step photos, YouTube video)
+- `supabase/functions/fetch-page` fetches a website for a signed-in member
+- `art.js` draws a dish for recipes without a photo
+- `app.js` and `style.css` hold the screens
+- `supabase/001_recipes.sql` creates the tables, the access rules and private photo storage
+
+## Setup
+
+1. Run `supabase/001_recipes.sql` in a new Supabase project.
+   Deploy the `fetch-page` function with JWT verification on.
+2. In Supabase, turn off new sign-ups and add one user per person (Authentication > Users).
+3. Add each user to `public.members` with a name and colour. Only listed people can see anything.
+4. Put the project URL and publishable key in `config.js`. Never put a secret key there.
+5. For OneNote, register a single-page application with Microsoft for personal accounts, with the app's web address as redirect URI and the delegated permission `Notes.Read`. Put its client ID in `config.js`.

@@ -1,0 +1,402 @@
+(function () {
+  'use strict';
+  const T = window.RecipeText, S = window.Store, ON = window.OneNote, Art = window.DishArt, Web = window.RecipeWeb;
+  const root = document.getElementById('app'), toastBox = document.getElementById('toast');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
+
+  const db = { members: [], recipes: [], ratings: [], names: [], photos: {} };
+  const ui = { owner: 'all', q: '', quick: false, sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
+  let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
+
+  // ---------- helpers ----------
+  const member = id => db.members.find(m => m.user_id === id);
+  const ownerName = r => r.owner_id ? (member(r.owner_id) || {}).name || 'Unknown' : 'Both';
+  const ownerColor = r => r.owner_id ? (member(r.owner_id) || {}).color || '#4A5B75' : '#1D6B45';
+  const score = id => { const x = db.ratings.filter(r => r.recipe_id === id); return x.length ? x.reduce((a, r) => a + r.stars, 0) / x.length : 0; };
+  const time = m => !m ? '' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 : '');
+  const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
+  const STAR = 'M10 1l2.7 5.800 6.300.8-4.600 4.300 1.200 6.200L10 15l-5.600 3.100 1.200-6.200L1 7.600l6.300-.8z';
+  const star = on => `<svg aria-hidden="true" class="${on ? 'f' : ''}" viewBox="-1 -1 22 22"><path d="${STAR}"/></svg>`;
+  const tiny = `<svg class="st" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path d="${STAR}"/></svg>`;
+  const ICON = {
+    back: 'M20 12H4M11 5l-7 7 7 7', edit: 'M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.500 16.500L21 21', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
+    book: 'M4 5c3-1.500 6-1 8 1 2-2 5-2.500 8-1v14c-3-1.500-6-1-8 1-2-2-5-2.500-8-1zM12 6v14', person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c1-5 4-7 8-7s7 2 8 7', check: 'M5 12.500l4.500 4.500L19 7', down: 'M6 9l6 6 6-6',
+    close: 'M6 6l12 12M18 6L6 18', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2', play: 'M7 4.500v15l12-7.500z', note: 'M6 3h13v18H6zM3 7h5M3 12h5M3 17h5M11 8h5M11 12h5', paste: 'M8 4h8v4H8zM8 6H5v15h14V6h-3M9 13h6M9 17h4', globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21M12 3c-3 3-3.500 6-3.500 9S9 18 12 21', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3', photo: 'M3 8h4l2-3h6l2 3h4v11H3zM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7'
+  };
+  const icon = k => `<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg>`;
+  const face = m => `<span class="av" style="--c:${esc(m.color)}" aria-hidden="true">${esc([...m.name][0].toUpperCase())}</span>`;
+  const faces = r => `<span class="avs">${(r.owner_id ? db.members.filter(m => m.user_id === r.owner_id) : db.members).map(face).join('')}</span>`;
+  let toastTimer;
+  function toast(msg, bad) { toastBox.textContent = msg; toastBox.className = 'on' + (bad ? ' bad' : ''); clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.className = ''; }, bad ? 7000 : 3200); }
+  function fail(e) { console.error(e); toast(navigator.onLine === false ? 'You are offline. Try again when you have a connection.' : (e && e.message) || 'Something went wrong. Try again.', true); }
+  async function busy(btn, fn) { if (btn) { if (btn.disabled) return; btn.disabled = true; } try { return await fn(); } catch (e) { fail(e); } finally { if (btn) btn.disabled = false; } }
+  function ask(title, text, yes, no) {
+    return new Promise(done => {
+      const d = document.createElement('dialog');
+      d.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><button class="btn danger" value="1">${esc(yes)}</button><button class="btn second" value="">${esc(no)}</button>`;
+      d.addEventListener('click', e => { const b = e.target.closest('button'); if (b) d.close(b.value); });
+      d.addEventListener('close', () => { d.remove(); done(!!d.returnValue); });
+      document.body.append(d); d.showModal(); $('.second', d).focus();
+    });
+  }
+
+  const picture = r => r.photo_path && db.photos[r.photo_path] ? `<img alt="" src="${esc(db.photos[r.photo_path])}">` : Art.look(r).svg;
+
+  const photosOf = r => [r.photo_path, ...r.steps.map(s => s.photo)].filter(Boolean);
+  const drop = ps => ps.forEach(p => S.dropPhoto(p).catch(console.error));
+  async function reload() {
+    const d = await S.load();
+    Object.assign(db, d);
+    for (const r of db.recipes) r.steps = r.steps.map(x => typeof x === 'string' ? { text: x } : x);
+    T.learn(db.names.map(n => [n.en, n.nl]));
+    try { db.photos = await S.photoUrls(db.recipes.flatMap(photosOf)); } catch (e) { console.error(e); }
+  }
+
+  // ---------- moving between screens ----------
+  const top = () => stack[stack.length - 1];
+  function go(v, args) { top().y = scrollY; stack.push({ v, ...args }); try { history.pushState(stack.length, ''); } catch (e) { /* preview */ } render('f'); scrollTo(0, 0); }
+  async function leave() {
+    if (dirty && !(await ask('Leave without saving?', 'Your changes to this recipe will be lost.', 'Leave', 'Keep editing'))) return false;
+    dirty = false; return true;
+  }
+  async function back(n) {
+    if (stack.length < 2 || !(await leave())) return;
+    stack.length = Math.max(1, stack.length - (n || 1)); render('b'); scrollTo(0, top().y || 0); awake();
+  }
+  function home() { dirty = false; stack = [{ v: 'home' }]; render(); scrollTo(0, 0); }
+  addEventListener('popstate', () => { if (stack.length > 1) { try { history.pushState(stack.length, ''); } catch (e) { /* preview */ } if (!$('dialog')) back(); } });
+  addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+
+  const bar = (title, extra) => `<header class="bar"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><h1>${esc(title)}</h1>${extra || ''}</header>`;
+  const tabs = on => `<nav class="tabs" aria-label="Main"><div><button data-do="home" ${on === 'home' ? 'aria-current="page"' : ''}>${icon('book')}Recipes</button><button class="fab" data-do="add">${icon('plus')}Add</button><button data-do="settings" ${on === 'settings' ? 'aria-current="page"' : ''}>${icon('person')}You</button></div></nav>`;
+  const cover = { title: 'Lemon roast chicken', ingredients: [] };
+  const door = inner => `<main class="login"><div class="hero" style="--dish:${Art.look(cover).bg}">${Art.look(cover).svg}</div><div class="sheet"><div class="wrap">${inner}</div></div></main>`;
+  const ingList = (r, k) => `<ul class="ing">${r.ingredients.map((i, n) => i.head ? `<li class="head">${esc(i.head)}</li>` : `<li><button data-do="tick" data-n="${n}" aria-pressed="${!!(ui.ticks[r.id] && ui.ticks[r.id].has(n))}"><span class="tick">${icon('check')}</span><span><b>${esc(i.en || i.nl)}</b>${i.note ? ' <em>' + esc(i.note) + '</em>' : ''}${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : ''}</span><span class="amt">${esc([T.scale(i.amount, k, i.unit), i.unit].filter(Boolean).join(' '))}</span></button></li>`).join('')}</ul>`;
+  // YouTube only loads after a tap, so nothing is sent to it before that.
+  function videoBox(r) {
+    const v = Web.youtube(r.video_url); if (!v) return '';
+    if (S.demo) return `<a class="btn second" href="https://www.youtube.com/watch?v=${v.id}${v.start ? '&t=' + v.start : ''}" target="_blank" rel="noopener noreferrer">${icon('video')}Watch on YouTube</a>`;
+    return `<div class="video" style="--dish:${Art.look(r).bg}">${Art.look(r).svg}<button data-do="play" data-v="${v.id}" data-t="${v.start}"><span>${icon('play')}</span>Play video</button></div>`;
+  }
+  const shot = s => s.photo && db.photos[s.photo] ? `<img alt="Photo of this step" loading="lazy" src="${esc(db.photos[s.photo])}">` : '';
+  const factor = r => (ui.serves[r.id] || r.servings) / r.servings;
+  // "20 minutes", "1 hour", "1,5 uur" inside a step
+  function stepMinutes(s) {
+    const h = s.match(/(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?|uur)\b/i), m = s.match(/(\d+)(?:\s*(?:-|–|to|tot)\s*\d+)?\s*(?:minutes?|minuten|mins?)\b/i);
+    return Math.min(1440, Math.round((h ? parseFloat(h[1].replace(',', '.')) * 60 : 0) + (m ? +m[1] : 0)));
+  }
+
+  function cookParts(r) { // only these change between steps, so a playing video keeps playing
+    const n = ui.step = Math.min(ui.step, r.steps.length - 1), s = r.steps[n], t = stepMinutes(s.text), last = n === r.steps.length - 1;
+    return {
+      prog: r.steps.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join(''),
+      now: `${shot(s)}<span class="n">Step ${n + 1} of ${r.steps.length}</span><p>${esc(s.text)}</p>${t ? `<button class="btn time" data-do="timer" data-m="${t}">${icon('clock')}Start ${time(t)} timer</button>` : ''}`,
+      nav: `<button class="btn second" data-do="prev" aria-label="Previous step" ${n ? '' : 'disabled'}>${icon('back')}</button><button class="btn" data-do="${last ? 'done' : 'next'}">${last ? 'Finish' : 'Next step'}</button>`
+    };
+  }
+  function turn(d) {
+    ui.step += d; const p = cookParts(db.recipes.find(x => x.id === top().id)), el = $('.cook');
+    $('.prog', el).innerHTML = p.prog; $('.now', el).innerHTML = p.now; $('.nav', el).innerHTML = p.nav; el.scrollTo(0, 0); $('.nav .btn:last-child', el).focus({ preventScroll: true });
+  }
+
+  // ---------- screens ----------
+  const views = {
+    login: () => door('<h1>Our recipes</h1><form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button></form>'),
+    stranger: () => door('<h1>No access yet</h1><p>You are signed in, but this account is not in the family list.</p><button class="btn second" data-do="signout">Sign out</button>'),
+
+    home: () => `<div><div class="shelf"><div class="wrap"><h1>Our recipes</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}
+      <label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Search in English or Dutch" value="${esc(ui.q)}"></label></div></div>
+      <main class="wrap"><div class="chips" role="group" aria-label="Filter recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}<button data-do="quick" aria-pressed="${ui.quick}">Up to 45 min</button></div>
+      <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort"><option value="name">name</option><option value="rating">rating</option><option value="time">time</option></select></label></div>
+      <div id="list" class="list"></div></main>${tabs('home')}</div>`,
+
+    recipe: ({ id }) => {
+      const r = db.recipes.find(x => x.id === id); if (!r) return bar('Recipe') + '<main class="page"><p>This recipe was removed.</p></main>';
+      const n = ui.serves[id] || r.servings, s = score(id);
+      const from = { onenote: 'From OneNote', web: 'From a website', photo: 'From a photo', file: 'From a file' }[r.source];
+      return `<main><div class="hero" style="--dish:${Art.look(r).bg}">${picture(r)}<div class="over"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><button class="icon" data-do="edit" aria-label="Edit recipe">${icon('edit')}</button></div></div>
+        <div class="sheet"><div class="wrap"><h1>${esc(r.title)}</h1><p class="who">${faces(r)}${r.owner_id ? esc(ownerName(r)) + "'s recipe" : 'Our recipe'}</p>
+        <div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
+        <div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>Serves ${n}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
+        ${r.ingredients.length ? ingList(r, factor(r)) : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
+        <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}` : ''}${r.steps.length ? `<h2>Method</h2><ol class="method">${r.steps.map(x => `<li><span>${esc(x.text)}${shot(x)}</span></li>`).join('')}</ol>` : ''}
+        ${r.notes ? `<h2>Notes</h2><p class="notes">${esc(r.notes)}</p>` : ''}
+        <h2>What we think</h2><section class="rate">${db.members.map(m => { const v0 = (db.ratings.find(x => x.recipe_id === id && x.user_id === m.user_id) || {}).stars || 0; const mine = m.user_id === S.me;
+          return `<div><span class="name">${face(m)}${esc(m.name)}</span><span class="stars" ${mine ? 'role="group" aria-label="Your rating"' : `role="img" aria-label="${v0 ? v0 + ' of 5 stars' : 'Not rated'}"`}>${[1, 2, 3, 4, 5].map(v => mine ? `<button data-do="rate" data-v="${v}" aria-label="${v} star${v > 1 ? 's' : ''}" aria-pressed="${v === v0}">${star(v <= v0)}</button>` : `<i>${star(v <= v0)}</i>`).join('')}</span></div>`; }).join('')}</section>
+        ${from || safeUrl(r.source_url) ? `<p class="muted">${from || ''}${from && safeUrl(r.source_url) ? '. ' : ''}${safeUrl(r.source_url) ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer">Open the original page</a>` : ''}</p>` : ''}
+        <button class="btn plain" data-do="delete">Delete recipe</button></div></div></div></div>
+        ${r.steps.length ? `<div class="dock"><button class="btn" data-do="cook">${icon('play')}Start cooking</button></div>` : ''}</main>`;
+    },
+
+    cook: ({ id }) => {
+      const r = db.recipes.find(x => x.id === id), p = cookParts(r);
+      return `<main class="cook"><header><button class="icon" data-do="back" aria-label="Back to the recipe">${icon('back')}</button><h1>${esc(r.title)}</h1></header>
+        <div class="prog" aria-hidden="true">${p.prog}</div><div class="now" aria-live="polite">${p.now}</div>
+        ${r.video_url ? `<details><summary>Video<span class="chev">${icon('down')}</span></summary>${videoBox(r)}</details>` : ''}
+        <details><summary>Ingredients for ${ui.serves[id] || r.servings}<span class="chev">${icon('down')}</span></summary>${ingList(r, factor(r))}</details>
+        <div class="nav">${p.nav}</div></main>`;
+    },
+
+    web: () => bar('From a website') + (S.demo ? `<main class="page"><h2>This works once the app is live</h2><p>Then you paste a link, and the app brings over the ingredients, steps, photos and video. For now you can paste the text of a recipe.</p><button class="btn" data-do="paste">Paste text</button></main>`
+      : `<main class="page"><form data-form="web"><label>Link to the recipe<input id="link" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" required></label><p class="muted">Step photos and a YouTube video come along when the website provides them.</p><button class="btn">Get the recipe</button><p id="busy" role="status" class="muted"></p></form></main>`),
+
+    add: () => {
+      const o = (act, k, t, d, c) => `<button class="opt" data-do="${act}" style="--c:${c}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
+      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once', '#FFCB47')}${o('web', 'globe', 'From a website', 'With step photos and video, if the site has them', '#A5C08A')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message', '#8FC3E3')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe', '#FFAD80')}
+        <p class="muted">Reading a recipe from a photo or file comes in the next version.</p></main>`;
+    },
+
+    paste: () => bar('Paste text') + `<main class="page"><form data-form="paste"><label>The whole recipe<textarea id="pasted" rows="14" required placeholder="Pancakes&#10;Serves 4&#10;&#10;Ingredients&#10;200 g flour&#10;2 eggs&#10;&#10;Method&#10;Mix and bake."></textarea></label><p class="muted">You check the result before it is saved.</p><button class="btn">Read the recipe</button></form></main>`,
+
+    onenote: () => {
+      if (S.demo || !ON.ready()) return bar('OneNote') + `<main class="page"><h2>OneNote is not connected yet</h2><p>It needs a one-time registration with Microsoft. Until then you can copy a recipe in OneNote and paste it here.</p><button class="btn" data-do="paste">Paste text</button></main>`;
+      if (!ON.account()) return bar('OneNote') + `<main class="page"><p>Sign in with the Microsoft account that has your recipes. The app can read your notes but never change them.</p><button class="btn" data-do="ms-in">Sign in to Microsoft</button></main>`;
+      const have = new Set(db.recipes.map(r => r.onenote_id).filter(Boolean)), k = ui.picked.size;
+      return bar('OneNote') + `<main class="page"><p class="muted">Signed in as ${esc(ON.account())}. <button class="link" data-do="ms-out">Use another account</button></p>
+        ${!ui.sections ? '<p role="status">Getting your notebooks…</p>' : !ui.sections.length ? '<p>No notebooks found in this account.</p>' : `<label>Notebook and section<select id="section"><option value="">Choose a section</option>${ui.sections.map(s => `<option value="${esc(s.id)}" ${s.id === ui.section ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>`}
+        ${ui.section && !ui.pages ? '<p role="status">Getting the pages…</p>' : ''}
+        ${ui.pages ? ui.pages.length ? `<div><div class="row"><b>${k} of ${ui.pages.length} selected</b><button class="link" data-do="pick-all">${k ? 'Select none' : 'Select all new'}</button></div><div class="picks">${ui.pages.map(p => `<label><input type="checkbox" data-page="${esc(p.id)}" ${ui.picked.has(p.id) ? 'checked' : ''}><span>${esc(p.title || 'Untitled page')}</span>${have.has(p.id) ? '<small>Already added</small>' : ''}</label>`).join('')}</div></div><button class="btn" data-do="import" ${k ? '' : 'disabled'}>${k ? 'Read ' + k + (k === 1 ? ' page' : ' pages') : 'Select a page'}</button>` : '<p>This section has no pages.</p>' : ''}</main>`;
+    },
+
+    edit: () => {
+      const d = draft, q = ui.queue.length, pic = d.preview || (d.photo_path && db.photos[d.photo_path]);
+      return bar(d.id ? 'Edit recipe' : q ? `Check ${ui.at + 1} of ${q}` : 'New recipe', q ? '<button type="button" class="link" data-do="skip">Skip page</button>' : '') + `<main class="page editing"><form data-form="recipe" id="form" novalidate>
+        ${d.warn ? `<p class="warn">${esc(d.warn)}</p>` : ''}
+        <label>Name<input name="title" value="${esc(d.title)}" maxlength="200" required></label>
+        <fieldset><legend>Whose recipe is it?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#2F6B35']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="owner" value="${esc(v)}" ${(d.owner_id || '') === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
+        <div class="two"><label>Serves<input name="servings" type="number" inputmode="numeric" min="1" max="99" value="${esc(d.servings)}"></label><label>Minutes<input name="minutes" type="number" inputmode="numeric" min="1" max="6000" value="${esc(d.minutes || '')}"></label></div>
+        <h2>Ingredients</h2><div><p class="muted" style="margin-bottom:12px">Dutch names are filled in when known. Tap a line to change it.</p><div id="rows">${d.ingredients.map(rowHtml).join('')}</div></div>
+        <div class="two"><button type="button" class="btn second" data-do="row">Add ingredient</button><button type="button" class="btn second" data-do="head">Add heading</button></div>
+        <h2>Method</h2><div><p class="muted" style="margin-bottom:6px">Each step can have its own photo.</p><div id="steps">${(shots.clear(), d.steps).map(stepHtml).join('')}</div></div><button type="button" class="btn second" data-do="addstep">Add step</button>
+        <h2>Extras</h2><div class="photo"><div id="shot">${pic ? `<img alt="Recipe photo" src="${esc(pic)}">` : ''}</div><label class="btn second file">${icon('photo')}${pic ? 'Change main photo' : 'Add a main photo'}<input type="file" id="photo" accept="image/*"></label>${pic ? '<button type="button" class="btn plain" data-do="nophoto">Remove photo</button>' : ''}</div>
+        <label>YouTube video<input name="video_url" type="url" inputmode="url" placeholder="Paste a YouTube link" value="${esc(d.video_url)}"></label>
+        <label>Notes<textarea name="notes" rows="3">${esc(d.notes)}</textarea></label>
+        <label>Link to the original<input name="source_url" type="url" inputmode="url" placeholder="https://" value="${esc(d.source_url)}"></label>
+        <div class="dock"><button class="btn" id="save">${q && ui.at < q - 1 ? 'Save and check next' : 'Save recipe'}</button></div></form></main>`;
+    },
+
+    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Backup</h2><p class="muted">Saves all recipes, ratings and Dutch names in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
+  };
+
+  const UNITS = ['', 'g', 'kg', 'ml', 'cl', 'dl', 'l', 'tsp', 'tbsp', 'cup', 'pinch', 'handful', 'slice', 'can', 'jar', 'pack', 'bunch', 'oz', 'lb', 'mg'];
+  const shots = new Map(); let shotNo = 0; // photo belonging to each step row while editing
+  function stepPic(k) { const s = shots.get(k), src = s.preview || db.photos[s.photo]; return `${src ? `<img alt="Step photo" src="${esc(src)}">` : ''}<label class="link file">${icon('photo')}${src ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" data-shot="${k}"></label>${src ? `<button type="button" class="link" data-do="noshot" aria-label="Remove photo">Remove</button>` : ''}`; }
+  function stepHtml(s) { const k = String(++shotNo); shots.set(k, { photo: s.photo, file: s.file, preview: s.preview }); return `<div class="sr" data-k="${k}"><textarea aria-label="Step text" rows="2">${esc(s.text)}</textarea><button type="button" class="icon" data-do="unstep" aria-label="Remove step">${icon('close')}</button><div class="sp">${stepPic(k)}</div></div>`; }
+  function gist(i) { return `<span><b>${esc(i.en || i.nl || 'New ingredient')}${i.note ? ', ' + esc(i.note) : ''}</b>${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : i.en || i.nl ? `<small class="need">${i.en ? 'Dutch' : 'English'} name missing</small>` : ''}</span><span class="amt">${esc([i.amount, i.unit].filter(Boolean).join(' '))}</span><span class="chev">${icon('down')}</span>`; }
+  const rowHtml = (i, open) => 'head' in i
+    ? `<details class="ir" data-row="head" ${open === true ? 'open' : ''}><summary><h3>${esc(i.head || 'New heading')}</h3><span></span><span class="chev">${icon('down')}</span></summary><div class="in"><span hidden></span><span hidden></span><label>Heading<input data-f="head" value="${esc(i.head)}" placeholder="For the sauce"></label><button type="button" class="btn plain" data-do="unrow">Remove heading</button></div></details>`
+    : `<details class="ir" data-row="ing" ${open === true || (!i.en && !i.nl) ? 'open' : ''}><summary>${gist(i)}</summary><div class="in"><label>Amount<input data-f="amount" value="${esc(i.amount)}"></label><label>Unit<select data-f="unit">${UNITS.map(u => `<option value="${u}" ${u === (i.unit || '') ? 'selected' : ''}>${u || 'none'}</option>`).join('')}</select></label><label>English name<input data-f="en" value="${esc(i.en)}" autocapitalize="sentences"></label><label>Dutch name<input lang="nl" data-f="nl" value="${esc(i.nl)}" ${i.nl && T.norm(T.toDutch(i.en)) === T.norm(i.nl) ? 'data-auto="1"' : ''}></label><label>Preparation<input data-f="note" value="${esc(i.note)}" placeholder="chopped"></label><button type="button" class="btn plain" data-do="unrow">Remove ingredient</button></div></details>`;
+
+  function render(move) { root.dataset.move = move || ''; root.innerHTML = views[top().v](top()); if (top().v === 'home') { $('#sort').value = ui.sort; list(); } if (top().v === 'edit') checkNames(); }
+
+  function list() {
+    const q = T.norm(ui.q).split(' ').filter(Boolean);
+    const rs = db.recipes.filter(r => (ui.owner === 'all' || (ui.owner === 'both' ? !r.owner_id : r.owner_id === ui.owner)) && (!ui.quick || (r.minutes && r.minutes <= 45)))
+      .filter(r => { const hay = T.norm(r.title + ' ' + r.ingredients.map(i => (i.en || '') + ' ' + (i.nl || '')).join(' ')); return q.every(w => hay.includes(w)); })
+      .sort((a, b) => (ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : 0) || a.title.localeCompare(b.title));
+    $('#count').textContent = rs.length + (rs.length === 1 ? ' recipe' : ' recipes');
+    $('#list').innerHTML = rs.map(r => { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}</span></span></button>`; }).join('')
+      || `<div class="empty"><span class="pic">${Art.look({ title: 'empty stew' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or filter.' : 'Tap Add to bring in the first one.'}</p></div>`;
+  }
+
+  // ---------- editing ----------
+  const blank = () => ({ title: '', owner_id: S.me, servings: 4, minutes: null, ingredients: [], steps: [], notes: '', source: 'typed', source_url: '', video_url: '', photo_path: null });
+  function openDraft(d) { draft = d; dirty = false; if (top().v === 'edit') { render(); scrollTo(0, 0); } else go('edit'); }
+  function readForm() {
+    const f = $('#form'), v = n => f.elements[n].value.trim();
+    const rows = $$('[data-row]', f).map(el => { const g = k => $(`[data-f="${k}"]`, el).value.trim(); return el.dataset.row === 'head' ? { head: g('head') } : { amount: g('amount'), unit: g('unit'), en: g('en'), nl: g('nl'), note: g('note') }; }).filter(i => i.head || i.en || i.nl);
+    return { title: v('title'), owner_id: v('owner') || null, servings: Math.min(99, Math.max(1, Math.round(+v('servings')) || 4)), minutes: +v('minutes') > 0 ? Math.min(6000, Math.round(+v('minutes'))) : null, ingredients: rows, steps: $$('.sr', f).map(el => ({ text: $('textarea', el).value.trim(), ...shots.get(el.dataset.k) })).filter(s => s.text || s.photo || s.file), notes: v('notes'), source_url: v('source_url'), video_url: v('video_url') };
+  }
+  const field = (row, k) => $(`[data-f="${k}"]`, row);
+  function checkNames() { $$('.ir[data-row="ing"]').forEach(row => { const en = field(row, 'en'), nl = field(row, 'nl'); en.classList.toggle('miss', !en.value && !!nl.value); nl.classList.toggle('miss', !nl.value && !!en.value); }); }
+  function retitle(row) {
+    if (row.dataset.row === 'head') { $('h3', row).textContent = field(row, 'head').value || 'New heading'; return; }
+    $('summary', row).innerHTML = gist(Object.fromEntries(['amount', 'unit', 'en', 'nl', 'note'].map(k => [k, field(row, k).value.trim()])));
+  }
+  root.addEventListener('input', e => {
+    const x = e.target;
+    if (x.id === 'q') { ui.q = x.value; list(); return; }
+    if (x.closest('#form')) dirty = true;
+    if (x.dataset.f === 'nl') x.dataset.auto = '';
+    if (x.dataset.f === 'en') { const nl = field(x.closest('.ir'), 'nl'); if (!nl.value || nl.dataset.auto) { nl.value = T.toDutch(x.value); nl.dataset.auto = nl.value ? '1' : ''; } }
+    if (x.dataset.f) { checkNames(); retitle(x.closest('.ir')); }
+  });
+  // Pasting several lines into a step makes one step per line.
+  root.addEventListener('paste', e => {
+    const row = e.target.closest && e.target.closest('.sr'); if (!row || e.target.value.trim()) return;
+    const lines = (e.clipboardData.getData('text/plain') || '').split(/\r?\n/).map(l => l.replace(/^\s*\d{1,2}[.)]\s+/, '').trim()).filter(Boolean); if (lines.length < 2) return;
+    e.preventDefault(); $('textarea', row).value = lines[0]; row.insertAdjacentHTML('afterend', lines.slice(1).map(text => stepHtml({ text })).join('')); dirty = true;
+  });
+  root.addEventListener('change', e => {
+    const x = e.target;
+    if (x.dataset.f === 'nl') { const en = field(x.closest('.ir'), 'en'); if (!en.value) { en.value = T.toEnglish(x.value); checkNames(); retitle(x.closest('.ir')); } }
+    if (x.id === 'sort') { ui.sort = x.value; list(); }
+    if (x.id === 'section') { ui.section = x.value; ui.pages = null; ui.picked = new Set(); render(); if (x.value) loadPages(); }
+    if (x.dataset.page) { ui.picked[x.checked ? 'add' : 'delete'](x.dataset.page); const y = scrollY; render(); scrollTo(0, y); }
+    if (x.dataset.shot && x.files[0]) { const s = shots.get(x.dataset.shot); s.file = x.files[0]; s.preview = URL.createObjectURL(s.file); x.closest('.sp').innerHTML = stepPic(x.dataset.shot); dirty = true; return; }
+    if (x.id === 'photo' && x.files[0]) { Object.assign(draft, readForm(), { file: x.files[0], preview: URL.createObjectURL(x.files[0]) }); const y = scrollY; render(); scrollTo(0, y); dirty = true; }
+  });
+
+  async function saveDraft() {
+    const f = $('#form'), v = readForm();
+    if (!v.title) { toast('Give the recipe a name first.', true); f.elements.title.focus(); return; }
+    if (v.source_url && !safeUrl(v.source_url)) { toast('The link must start with https://', true); f.elements.source_url.focus(); return; }
+    const yt = v.video_url && Web.youtube(v.video_url);
+    if (v.video_url && !yt) { toast('This is not a YouTube video link.', true); f.elements.video_url.focus(); return; }
+    if (yt) v.video_url = 'https://youtu.be/' + yt.id + (yt.start ? '?t=' + yt.start : '');
+    const r = { ...draft, ...v }, before = draft.id && db.recipes.find(x => x.id === draft.id);
+    const fresh = []; let id;
+    try {
+      if (draft.file) fresh.push(r.photo_path = await S.addPhoto(draft.file));
+      const steps = [];
+      for (const s of v.steps) { let photo = s.photo; if (s.file) fresh.push(photo = await S.addPhoto(s.file)); steps.push(photo ? { text: s.text, photo } : { text: s.text }); }
+      r.steps = steps;
+      id = await S.save(r, draft.id);
+    } catch (e) { drop(fresh); throw e; }
+    dirty = false;
+    if (before) { const keep = new Set(photosOf(r)); drop(photosOf(before).filter(p => !keep.has(p))); }
+    // Remember Dutch names the built-in list did not have, or that were corrected.
+    const seen = {}; for (const i of v.ingredients) if (i.en && i.nl && i.en.length < 80 && i.nl.length < 80 && T.norm(T.toDutch(i.en)) !== T.norm(i.nl)) seen[T.norm(i.en)] = { en: T.norm(i.en), nl: i.nl };
+    try { await S.learn(Object.values(seen)); } catch (e) { console.error(e); }
+    try { await reload(); } catch (e) { fail(e); }
+    toast('Saved ' + v.title);
+    if (ui.queue.length) return nextInQueue();
+    if (before) { stack.pop(); render(); scrollTo(0, 0); } else { stack = [{ v: 'home' }, { v: 'recipe', id }]; render(); scrollTo(0, 0); }
+  }
+
+  // ---------- OneNote import ----------
+  async function loadSections() { try { ui.sections = await ON.sections(); } catch (e) { ui.sections = []; fail(e); } if (top().v === 'onenote') render(); }
+  async function loadPages() {
+    const n = ++seq, id = ui.section;
+    try { const ps = await ON.pages(id); if (n !== seq) return; const have = new Set(db.recipes.map(r => r.onenote_id)); ui.pages = ps; ui.picked = new Set(ps.filter(p => !have.has(p.id)).map(p => p.id)); }
+    catch (e) { if (n !== seq) return; ui.pages = []; fail(e); }
+    if (top().v === 'onenote') render();
+  }
+  async function fetchPhotos(d, cover, get) {
+    const jobs = [...(cover ? [[d, cover]] : []), ...d.steps.filter(s => s.image).map(s => [s, s.image])];
+    const one = async () => { for (let j; (j = jobs.shift());) { try { j[0].file = await get(j[1]); j[0].preview = URL.createObjectURL(j[0].file); } catch (e) { console.error(e); } } };
+    await Promise.all([one(), one(), one(), one()]);
+    for (const s of d.steps) delete s.image;
+  }
+  async function nextInQueue(first) {
+    if (!first) ui.at++;
+    if (ui.at >= ui.queue.length) { const n = ui.queue.length; ui.queue = []; ui.sections = null; ui.pages = null; ui.section = ''; home(); toast(n === 1 ? 'Page checked' : 'All ' + n + ' pages checked'); return; }
+    const p = ui.queue[ui.at];
+    root.innerHTML = bar('Check ' + (ui.at + 1) + ' of ' + ui.queue.length) + `<main class="page"><p role="status">Reading ${esc(p.title || 'the page')}…</p></main>`;
+    const d = blank(); d.source = 'onenote'; d.title = p.title || '';
+    const prev = db.recipes.find(r => r.onenote_id === p.id);
+    if (!prev) d.onenote_id = p.id;
+    const n = ++seq;
+    try {
+      const page = T.htmlToPage(await ON.content(p.id));
+      const r = T.recipe(page.text, p.title || page.title);
+      Object.assign(d, { title: r.title, servings: r.servings, minutes: r.minutes, ingredients: r.ingredients, notes: r.notes, source_url: r.source_url.slice(0, 2000), video_url: r.video_url });
+      const cover = r.image >= 0 ? page.images[r.image] : null;
+      d.steps = r.steps.map(s => ({ text: s.text, image: page.images[s.image] }));
+      await fetchPhotos(d, cover, ON.image);
+      if (prev) d.warn = 'You already added this page. Saving makes a second copy.';
+      else if (!r.ingredients.length && !r.steps.length) d.warn = page.images.length ? 'This page holds a photo without text. Save it as a photo, or type the recipe in.' : 'No recipe text was found on this page.';
+      else if (!r.ingredients.length) d.warn = 'No ingredients were found. Check the notes and method below.';
+    } catch (e) { fail(e); d.warn = 'This page could not be read. Skip it and try again later.'; }
+    if (n !== seq || !ui.queue.length) return;
+    openDraft(d);
+  }
+
+  async function backup() {
+    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names }, null, 1);
+    const file = new File([data], 'recipes-backup.json', { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+
+  // ---------- taps ----------
+  const acts = {
+    home: () => leave().then(ok => { if (ok) home(); }),
+    quick: b => { ui.quick = !ui.quick; b.setAttribute('aria-pressed', ui.quick); list(); },
+    tick: b => { const id = top().id, set = ui.ticks[id] = ui.ticks[id] || new Set(), n = +b.dataset.n; set[set.has(n) ? 'delete' : 'add'](n); b.setAttribute('aria-pressed', set.has(n)); },
+    cook: () => { ui.step = 0; go('cook', { id: top().id }); return awake(); },
+    next: () => turn(1), prev: () => turn(-1),
+    play: b => { const f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + b.dataset.v + '?autoplay=1&playsinline=1&rel=0' + (+b.dataset.t ? '&start=' + b.dataset.t : ''); f.title = 'Recipe video'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; b.parentNode.replaceChildren(f); },
+    web: () => go('web'), done: () => { toast('Enjoy your meal'); return back(); },
+    timer: b => startTimer(+b.dataset.m),
+    back: () => { if (top().v === 'edit' && ui.queue.length) return leave().then(ok => { if (ok) { ui.queue = []; stack.pop(); render(); scrollTo(0, 0); } }); return back(); },
+    settings: () => { if (top().v !== 'settings') go('settings'); }, add: () => go('add'), paste: () => go('paste'), open: b => go('recipe', { id: b.dataset.id }),
+    owner: b => { ui.owner = b.dataset.k; $$('.chips [data-k]').forEach(x => x.setAttribute('aria-pressed', x === b)); list(); },
+    less: () => serve(-1), more: () => serve(1),
+    rate: async b => { const id = top().id, v = +b.dataset.v, cur = (db.ratings.find(x => x.recipe_id === id && x.user_id === S.me) || {}).stars; const stars = cur === v ? 0 : v; await S.rate(id, stars); db.ratings = db.ratings.filter(x => !(x.recipe_id === id && x.user_id === S.me)); if (stars) db.ratings.push({ recipe_id: id, user_id: S.me, stars }); again(); const x = $(`[data-do="rate"][data-v="${v}"]`); if (x) x.focus({ preventScroll: true }); },
+    edit: () => { const r = db.recipes.find(x => x.id === top().id); openDraft(JSON.parse(JSON.stringify(r))); },
+    delete: async () => { const r = db.recipes.find(x => x.id === top().id); if (!(await ask('Delete this recipe?', r.title + ' will be gone for both of you. This cannot be undone.', 'Delete', 'Keep it'))) return; await S.remove(r.id); drop(photosOf(r)); await reload(); home(); toast('Deleted ' + r.title); },
+    blank: () => { const d = blank(); d.ingredients = [{ amount: '', unit: '', en: '', nl: '', note: '' }]; openDraft(d); },
+    row: () => addRow({ amount: '', unit: '', en: '', nl: '', note: '' }), head: () => addRow({ head: '' }),
+    addstep: () => { $('#steps').insertAdjacentHTML('beforeend', stepHtml({ text: '' })); $('.sr:last-child textarea').focus(); dirty = true; },
+    unstep: b => { const el = b.closest('.sr'); shots.delete(el.dataset.k); el.remove(); dirty = true; },
+    noshot: b => { const k = b.closest('.sr').dataset.k; shots.set(k, {}); b.closest('.sp').innerHTML = stepPic(k); dirty = true; },
+    unrow: b => { b.closest('.ir').remove(); dirty = true; },
+    nophoto: () => { Object.assign(draft, readForm(), { file: null, preview: null, photo_path: null }); const y = scrollY; render(); scrollTo(0, y); dirty = true; },
+    onenote: () => { go('onenote'); if (!S.demo && ON.ready() && ON.account() && !ui.sections) loadSections(); },
+    'ms-in': () => ON.signIn(), 'ms-out': async () => { await ON.signOut(); Object.assign(ui, { sections: null, section: '', pages: null }); ui.picked = new Set(); render(); },
+    'pick-all': () => { const have = new Set(db.recipes.map(r => r.onenote_id)); ui.picked = ui.picked.size ? new Set() : new Set(ui.pages.filter(p => !have.has(p.id)).map(p => p.id)); again(); },
+    import: () => { ui.queue = ui.pages.filter(p => ui.picked.has(p.id)); ui.at = 0; return nextInQueue(true); },
+    skip: async () => { if (await leave()) return nextInQueue(); },
+    backup, signout: async () => { await S.signOut(); location.reload(); }
+  };
+  // Keeps the screen on while cooking, where the phone allows it.
+  let lock = null;
+  async function awake() {
+    try { if (top().v === 'cook' && !document.hidden) lock = await navigator.wakeLock.request('screen'); else if (lock) { await lock.release(); lock = null; } } catch (e) { lock = null; }
+  }
+  let ends = 0, ticking = null, sound = null;
+  const timerBox = document.getElementById('timer');
+  function startTimer(m) {
+    try { sound = sound || new (window.AudioContext || window.webkitAudioContext)(); sound.resume(); } catch (e) { sound = null; }
+    ends = Date.now() + m * 60000; clearInterval(ticking); ticking = setInterval(showTimer, 500); timerBox.className = ''; showTimer();
+  }
+  function showTimer() {
+    const s = Math.max(0, Math.ceil((ends - Date.now()) / 1000)), h = Math.floor(s / 3600), two = n => String(n).padStart(2, '0');
+    timerBox.hidden = false; $('span', timerBox).textContent = s ? (h ? h + ':' + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + two(s % 60) : 'Time is up';
+    if (s) return;
+    clearInterval(ticking); timerBox.className = 'end'; if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+    if (sound) for (let i = 0; i < 6; i++) { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + i * .5; o.frequency.value = 880; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .35); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .36); }
+  }
+  $('button', timerBox).onclick = () => { clearInterval(ticking); timerBox.hidden = true; };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) awake(); });
+  function again() { const y = scrollY; render(); scrollTo(0, y); }
+  function serve(d) { const r = db.recipes.find(x => x.id === top().id); ui.serves[r.id] = Math.min(40, Math.max(1, (ui.serves[r.id] || r.servings) + d)); again(); const b = $(`[data-do="${d < 0 ? 'less' : 'more'}"]`); if (b) b.focus({ preventScroll: true }); }
+  function addRow(i) { $('#rows').insertAdjacentHTML('beforeend', rowHtml(i, true)); const r = $('#rows').lastElementChild; $('input', r).focus(); dirty = true; }
+  root.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) busy(b, () => acts[b.dataset.do](b)); });
+
+  const forms = {
+    login: async f => { await S.signIn(f.email.value.trim(), f.password.value); await enter(); },
+    password: async f => { await S.password(f.password.value); f.reset(); toast('Password changed'); },
+    web: async f => {
+      const say = t => { const b = $('#busy'); if (b) b.textContent = t; };
+      say('Getting the page…');
+      try {
+        const page = await S.fetchPage($('#link', f).value.trim()), r = Web.read(page.html, page.url);
+        if (!r) throw new Error('No recipe was found on this page. Copy the text and use Paste text.');
+        const n = r.steps.filter(s => s.image).length; say(n ? 'Getting ' + n + ' step photos…' : 'Reading the recipe…');
+        const d = { ...blank(), title: r.title, servings: r.servings, minutes: r.minutes, ingredients: r.ingredients, steps: r.steps, video_url: r.video_url, source: 'web', source_url: page.url.slice(0, 2000) };
+        await fetchPhotos(d, r.image, S.fetchImage);
+        if (top().v !== 'web') return;
+        openDraft(d); dirty = true;
+      } finally { say(''); }
+    },
+    paste: async () => { const r = T.recipe($('#pasted').value); const d = { ...blank(), ...r, source: r.source_url ? 'web' : 'text' }; d.steps = r.steps.map(s => ({ text: s.text })); delete d.lang; delete d.image; if (!r.ingredients.length) d.warn = 'No ingredients were found. Check the notes and method below.'; openDraft(d); dirty = true; },
+    recipe: saveDraft
+  };
+  root.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('.btn:not([type])', e.target), () => forms[e.target.dataset.form](e.target)); });
+
+  async function enter() { await reload(); stack = [{ v: S.demo || member(S.me) ? 'home' : 'stranger' }]; render(); }
+  (async () => {
+    let backFromMs = false;
+    try { backFromMs = await ON.start(); } catch (e) { fail(e); }
+    try {
+      if (!(await S.session())) { stack = [{ v: 'login' }]; render(); return; }
+      await enter();
+      if (backFromMs && member(S.me)) { stack.push({ v: 'add' }); acts.onenote(); }
+    } catch (e) { fail(e); root.innerHTML = door('<h1>Could not load</h1><p>Check your connection and try again.</p><button class="btn" id="retry">Try again</button>'); $('#retry').onclick = () => location.reload(); }
+  })();
+  // Fetch changes made on the other phone when the app comes back into view.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && ['home', 'recipe'].includes(top().v)) reload().then(() => { if (['home', 'recipe'].includes(top().v) && document.activeElement !== $('#q')) again(); }).catch(console.error); });
+})();

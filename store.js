@@ -1,0 +1,131 @@
+// Where recipes are kept. With no Supabase settings the app runs as a demo in memory.
+(function () {
+  'use strict';
+  const cfg = window.APP_CONFIG || {};
+
+  async function shrink(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('This picture could not be read.')); i.src = url; });
+      const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('This picture could not be saved.')), 'image/jpeg', 0.82));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const FIELDS = ['title', 'owner_id', 'servings', 'minutes', 'ingredients', 'steps', 'notes', 'source', 'source_url', 'video_url', 'onenote_id', 'photo_path'];
+  const pick = r => Object.fromEntries(FIELDS.filter(k => k in r).map(k => [k, r[k]]));
+
+  function demo() {
+    const ing = (amount, unit, en, nl, note) => ({ amount, unit, en, nl, note: note || '' });
+    const who = cfg.demoNames || ['You', 'Partner']; // real names live in the database, not in this public code
+    const members = [{ user_id: 'a', name: who[0], color: '#1F4FA3', sort: 1 }, { user_id: 'b', name: who[1], color: '#8A2F6B', sort: 2 }];
+    let n = 0;
+    const mk = (title, owner_id, servings, minutes, ingredients, steps) => ({ id: 'd' + ++n, title, owner_id, servings, minutes, ingredients, steps: steps.map(x => typeof x === 'string' ? { text: x } : x), notes: '', source: 'typed', source_url: '', video_url: '', onenote_id: null, photo_path: null });
+    const recipes = [
+      mk('Lemon roast chicken', 'a', 4, 80, [ing('1.5', 'kg', 'Whole chicken', 'Hele kip'), ing('800', 'g', 'Potatoes', 'Aardappelen'), ing('2', '', 'Lemons', 'Citroenen'), ing('4', '', 'Garlic cloves', 'Teentjes knoflook', 'crushed'), ing('2', 'tsp', 'Dried thyme', 'Gedroogde tijm'), ing('3', 'tbsp', 'Olive oil', 'Olijfolie')], [{ text: 'Heat the oven to 200 °C. Quarter the potatoes.', photo: 'demo-potatoes' }, { text: 'Rub the chicken with oil, salt, thyme and garlic. Put half a lemon inside.', photo: 'demo-season' }, { text: 'Roast on top of the potatoes for about 70 minutes, until the thickest part reaches 75 °C.', photo: 'demo-oven' }, 'Rest for 10 minutes. Squeeze over the other lemon.']),
+      mk('Red lentil soup', 'b', 4, 35, [ing('250', 'g', 'Red lentils', 'Rode linzen'), ing('2', '', 'Carrots', 'Wortels', 'diced'), ing('1', '', 'Onion', 'Ui'), ing('2', 'tsp', 'Ground cumin', 'Gemalen komijn'), ing('1', 'l', 'Vegetable stock', 'Groentebouillon')], ['Soften the onion and carrots in a little oil.', 'Add the cumin, lentils and stock. Simmer for 20 minutes.', 'Blend until smooth.']),
+      mk('Boerenkool stamppot', 'a', 4, 45, [ing('1.2', 'kg', 'Floury potatoes', 'Kruimige aardappelen'), ing('500', 'g', 'Curly kale', 'Boerenkool'), ing('1', '', 'Smoked sausage', 'Rookworst'), ing('100', 'ml', 'Milk', 'Melk'), ing('1', 'tbsp', 'Mustard', 'Mosterd')], ['Boil the potatoes and kale together for 20 minutes.', 'Warm the sausage as the pack says.', 'Mash with the milk and mustard.']),
+      mk('Apple crumble', null, 6, 50, [ing('1', 'kg', 'Apples', 'Appels'), ing('150', 'g', 'Flour', 'Bloem'), ing('100', 'g', 'Butter', 'Boter'), ing('80', 'g', 'Sugar', 'Suiker'), ing('1', 'tsp', 'Cinnamon', 'Kaneel')], ['Slice the apples into a dish and add the cinnamon.', 'Rub the flour, butter and sugar into crumbs and scatter on top.', 'Bake at 180 °C for 35 minutes.'])
+    ];
+    let ratings = [['d1', 'a', 5], ['d1', 'b', 4], ['d2', 'b', 5], ['d3', 'a', 4], ['d4', 'a', 4], ['d4', 'b', 5]].map(([recipe_id, user_id, stars]) => ({ recipe_id, user_id, stars }));
+    const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
+    return {
+      demo: true, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
+      load: async () => copy({ members, recipes, ratings, names }),
+      save: async (r, id) => {
+        if (id) { const x = recipes.find(y => y.id === id); Object.assign(x, copy(pick(r))); return id; }
+        const x = { ...mk('', null, 4, null, [], []), ...copy(pick(r)) }; recipes.push(x); return x.id;
+      },
+      remove: async id => { recipes.splice(recipes.findIndex(x => x.id === id), 1); },
+      rate: async (id, stars) => { ratings = ratings.filter(x => !(x.recipe_id === id && x.user_id === 'a')); if (stars) ratings.push({ recipe_id: id, user_id: 'a', stars }); },
+      learn: async xs => { for (const x of xs) { const o = names.find(y => y.en === x.en); if (o) o.nl = x.nl; else names.push(x); } },
+      addPhoto: async f => { const p = 'p' + ++n; photos.set(p, URL.createObjectURL(await shrink(f))); return p; },
+      dropPhoto: async () => {}, photoUrls: async ps => Object.fromEntries(ps.map(p => [p, photos.get(p) || window.DishArt.scene(p.slice(5))]))
+    };
+  }
+
+  function cloud() {
+    const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+    const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+    async function all(table, order) { // Supabase returns at most 1000 rows per request
+      const out = [];
+      for (let i = 0; ; i += 1000) {
+        let q = sb.from(table).select('*'); for (const o of order) q = q.order(o);
+        const rows = ok(await q.range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out;
+      }
+    }
+    const s = {
+      demo: false, me: null,
+      session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; return !!session; },
+      signIn: async (email, password) => { ok(await sb.auth.signInWithPassword({ email, password })); await s.session(); },
+      signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; },
+      password: async password => { ok(await sb.auth.updateUser({ password })); },
+      load: async () => {
+        const [members, recipes, ratings, names] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en'])]);
+        return { members, recipes, ratings, names };
+      },
+      save: async (r, id) => ok(id ? await sb.from('recipes').update(pick(r)).eq('id', id).select('id').single() : await sb.from('recipes').insert(pick(r)).select('id').single()).id,
+      remove: async id => { ok(await sb.from('recipes').delete().eq('id', id)); },
+      rate: async (id, stars) => { ok(stars ? await sb.from('ratings').upsert({ recipe_id: id, user_id: s.me, stars }) : await sb.from('ratings').delete().eq('recipe_id', id).eq('user_id', s.me)); },
+      learn: async xs => { if (xs.length) ok(await sb.from('ingredient_names').upsert(xs)); },
+      addPhoto: async f => { const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, await shrink(f), { contentType: 'image/jpeg', cacheControl: '31536000' })); return p; },
+      dropPhoto: async p => { ok(await sb.storage.from('photos').remove([p])); },
+      photoUrls: async ps => {
+        const out = {};
+        for (let i = 0; i < ps.length; i += 200) for (const x of ok(await sb.storage.from('photos').createSignedUrls(ps.slice(i, i + 200), 86400))) if (x.signedUrl) out[x.path] = x.signedUrl;
+        return out;
+      },
+      fetchPage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (d.error) throw new Error(d.error); return d; },
+      fetchImage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (!(d instanceof Blob)) throw new Error(d.error || 'No picture'); return d; }
+    };
+    return s;
+  }
+
+  // ---------- OneNote (Microsoft Graph, read only) ----------
+  const G = 'https://graph.microsoft.com/v1.0', SCOPES = ['Notes.Read'];
+  let msal = null, account = null;
+  const onenote = {
+    ready: () => !!cfg.microsoftClientId,
+    account: () => account && account.username,
+    async start() { // finishes a sign-in when Microsoft sends the person back
+      if (!cfg.microsoftClientId) return false;
+      msal = new window.msal.PublicClientApplication({
+        auth: { clientId: cfg.microsoftClientId, authority: 'https://login.microsoftonline.com/consumers', redirectUri: location.origin + location.pathname, navigateToLoginRequestUrl: false },
+        cache: { cacheLocation: 'localStorage' }
+      });
+      await msal.initialize();
+      const back = await msal.handleRedirectPromise();
+      account = back ? back.account : msal.getAllAccounts()[0] || null;
+      return !!back;
+    },
+    signIn: () => msal.loginRedirect({ scopes: SCOPES, prompt: 'select_account' }),
+    async signOut() { await msal.clearCache(); account = null; },
+    async token() {
+      try { return (await msal.acquireTokenSilent({ scopes: SCOPES, account })).accessToken; }
+      catch (e) { if (e instanceof window.msal.InteractionRequiredAuthError) { await msal.acquireTokenRedirect({ scopes: SCOPES, account }); return new Promise(() => {}); } throw e; }
+    },
+    async get(url) {
+      const u = new URL(url);
+      if (u.origin !== 'https://graph.microsoft.com') throw new Error('Unexpected address from OneNote.'); // never send the token elsewhere
+      for (let i = 0; ; i++) {
+        const r = await fetch(u, { headers: { Authorization: 'Bearer ' + await onenote.token() } });
+        if (r.ok) return r;
+        if ((r.status === 429 || r.status >= 500) && i < 4) { await new Promise(ok => setTimeout(ok, 1000 * Math.min(30, +r.headers.get('Retry-After') || 2 ** i))); continue; }
+        throw new Error(r.status === 429 ? 'OneNote is busy. Try again in a few minutes.' : 'OneNote answered with error ' + r.status + '.');
+      }
+    },
+    async list(url) { const out = []; while (url) { const j = await (await onenote.get(url)).json(); out.push(...j.value); url = j['@odata.nextLink']; } return out; },
+    async sections() {
+      const xs = await onenote.list(G + '/me/onenote/sections?$select=id,displayName&$expand=parentNotebook($select=displayName)&$top=100');
+      return xs.map(x => ({ id: x.id, name: (x.parentNotebook ? x.parentNotebook.displayName + ' / ' : '') + x.displayName })).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    pages: id => onenote.list(G + '/me/onenote/sections/' + encodeURIComponent(id) + '/pages?$select=id,title&$orderby=title&$top=100'),
+    content: async id => (await onenote.get(G + '/me/onenote/pages/' + encodeURIComponent(id) + '/content')).text(),
+    image: async url => (await onenote.get(url)).blob()
+  };
+
+  window.Store = cfg.supabaseUrl ? cloud() : demo();
+  window.OneNote = onenote;
+})();
