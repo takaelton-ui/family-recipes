@@ -49,6 +49,7 @@ create index if not exists library_marks_user on public.library_marks (user_id);
 
 -- Added later: summaries, information about authors, and your own cover photos.
 alter table public.library_items add column if not exists summary text not null default '' check (length(summary) <= 4000);
+alter table public.library_items add column if not exists reviews text not null default '' check (length(reviews) <= 6000);
 alter table public.library_items add column if not exists summary_from text not null default '' check (length(summary_from) <= 80);
 alter table public.library_items drop constraint if exists library_items_cover_url_check;
 alter table public.library_items add constraint library_items_cover_url_check

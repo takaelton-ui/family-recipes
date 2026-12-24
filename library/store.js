@@ -9,8 +9,8 @@ window.LibraryStore = (function () {
     for (let i = 0; ; i += 1000) { let q = sb.from(table).select('*'); for (const o of order) q = q.order(o); const rows = ok(await q.range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out; }
   }
   // Names in the app and names of the columns, where they differ.
-  const COL = { kind: 'kind', title: 'title', authors: 'authors', series: 'series', seriesNo: 'series_no', publisher: 'publisher', year: 'year', isbn: 'isbn', language: 'language', genre: 'genre', pages: 'pages', minP: 'min_players', maxP: 'max_players', mins: 'minutes', age: 'age', cover: 'cover_url', summary: 'summary', summaryFrom: 'summary_from', shelf: 'shelf_id', owner: 'owner_id', want: 'wish', notes: 'notes', loan: 'loan', loans: 'loans', played: 'played', added: 'added' };
-  const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k))).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
+  const COL = { kind: 'kind', title: 'title', authors: 'authors', series: 'series', seriesNo: 'series_no', publisher: 'publisher', year: 'year', isbn: 'isbn', language: 'language', genre: 'genre', pages: 'pages', minP: 'min_players', maxP: 'max_players', mins: 'minutes', age: 'age', cover: 'cover_url', summary: 'summary', summaryFrom: 'summary_from', reviews: 'reviews', shelf: 'shelf_id', owner: 'owner_id', want: 'wish', notes: 'notes', loan: 'loan', loans: 'loans', played: 'played', added: 'added' };
+  const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k)) && !(s.noReviews && k === 'reviews')).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
   const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : '')])), readers: marks[r.id] || {} });
   // Your own cover photos are private, so each needs a link that works for a day.
   const links = {}, late = {};
@@ -59,7 +59,7 @@ window.LibraryStore = (function () {
     return (data.items || []).map(x => ({ ...x, full: !!data.full }));
   }
   const s = {
-    me: null, older: false,
+    me: null, older: false, noReviews: false,
     session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
     signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
     signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
@@ -67,6 +67,7 @@ window.LibraryStore = (function () {
       const who = await sb.rpc('library_people'), members = who.error ? /library_people/.test(who.error.message) ? await all('members', ['sort', 'user_id']) : ok(who) : who.data;
       if (!members.some(m => m.user_id === s.me)) return { people: [], shelves: [], books: [], authors: {} };
       const [shelves, items, marks, authors] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; })]);
+      s.noReviews = items.length > 0 && !('reviews' in items[0]); // library-reviews.sql has not been run yet
       s.older = !authors; // the database update for summaries and authors has not been run yet
       await sign(items.filter(x => !x.removed_at).map(x => x.cover_url));
       const by = {}; for (const m of marks) (by[m.item_id] ||= {})[m.user_id] = { s: m.status, r: m.stars };
@@ -88,7 +89,9 @@ window.LibraryStore = (function () {
     },
     good, online: x => ask({ online: x }, true),
     author: async (name, a) => { if (s.older) return; ok(await sb.from('library_authors').upsert({ name, about: a.about || '', about_from: a.from || '', about_url: a.url || '' })); },
-    readPhoto: images => ask({ images }), readList: (text, kind) => ask({ text, kind }), readGame: game => ask({ game })
+    // Without a place for reviews in the database they stay part of the text, so nothing is lost.
+    readPhoto: async images => (await ask({ images })).map(x => s.noReviews && x.reviews ? { ...x, summary: [x.summary, x.reviews].filter(Boolean).join('\n\n'), reviews: '' } : x),
+    split: async text => (await ask({ split: text }))[0], readList: (text, kind) => ask({ text, kind }), readGame: game => ask({ game })
   };
   return s;
 })();
