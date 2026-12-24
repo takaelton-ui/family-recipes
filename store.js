@@ -59,7 +59,7 @@
     const s = {
       demo: false, me: null,
       session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; return !!session; },
-      signIn: async (email, password) => { ok(await sb.auth.signInWithPassword({ email, password })); await s.session(); },
+      signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
       signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; },
       password: async password => { ok(await sb.auth.updateUser({ password })); },
       load: async () => {
