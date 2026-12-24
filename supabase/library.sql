@@ -1,5 +1,14 @@
 -- Our Library: books and games at home. Uses the same family list (public.members) as the recipes.
 -- Safe to run more than once. Run 001_recipes.sql first.
+-- 010_family_access.sql decides per person; until it has run, everyone in the family list may use the library.
+do $$ begin
+  if to_regprocedure('private.can_use(text)') is null then
+    execute 'create function private.can_use(what text) returns boolean language sql stable security definer set search_path = '''' as ''select private.is_member()''';
+    revoke all on function private.can_use(text) from public;
+    grant execute on function private.can_use(text) to authenticated;
+  end if;
+end $$;
+
 create table if not exists public.library_shelves (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(trim(name)) between 1 and 60),

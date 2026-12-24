@@ -11,7 +11,7 @@
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
   const kept = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   async function all(table, cols, order) { const out = []; for (let i = 0; ; i += 1000) { let q = sb.from(table).select(cols); for (const o of order) q = q.order(o); const rows = ok(await q.range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out; } }
-  let me = null, menu = null, R = null, L = null, q = '', cap = 6, failed = [], turn = 0;
+  let saved = null, me = null, menu = null, R = null, L = null, q = '', cap = 6, failed = [], turn = 0;
   const can = id => !!menu?.apps?.some(a => a.id === id);
   const RECIPES = '/family-recipes/?from=home&open=', LIB = '/family-recipes/library/?from=home&';
 
@@ -41,9 +41,10 @@
     const n = ++turn, m = await sb.rpc('my_apps'); if (m.error) throw new Error(m.error.message);
     const mine = m.data, bad = [], part = async (id, fn) => { if (!mine.apps.some(a => a.id === id)) return null; try { return await fn(); } catch (e) { console.error(e); bad.push(id === 'recipes' ? 'Our Recipes' : 'Our Library'); return id === 'recipes' ? R : L; } };
     const who = mine.apps.some(a => a.id === 'recipes') ? sb.from('members').select('user_id,name') : sb.rpc('library_people');
-    const [r, l, p] = await Promise.all([part('recipes', recipes), part('library', library), who]);
+    const runs = mine.admin ? sb.from('backup_runs').select('*').order('finished_at', { ascending: false }).limit(1) : { error: true };
+    const [r, l, p, b] = await Promise.all([part('recipes', recipes), part('library', library), who, runs]);
     if (n !== turn) return; // a newer answer is on its way
-    menu = mine; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
+    saved = b.error ? null : b.data[0] || {}; menu = mine; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
   }
 
   // ---------- today ----------
@@ -95,9 +96,15 @@
 
   // ---------- the page ----------
   const good = u => /^(\/[^\/]|https:\/\/)/.test(u) && !/["'<> ]/.test(u), hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
-  const body = () => `${failed.length ? `<p class="warn" role="alert">${failed.join(' and ')} could not be loaded. Check your connection.</p>` : ''}${R || L ? `<section><h2>Today</h2>${now()}</section>` : ''}
+  // Only for the one who manages the family. saved: null when there is no backup set up, {} when it has not run yet.
+  function backup() {
+    if (!saved) return ['', false]; if (!saved.finished_at) return ['No backup has been made yet', true];
+    const at = new Date(saved.finished_at), days = Math.floor((Date.now() - at) / 864e5), when = iso(at) === today() ? 'today at ' + at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    return days >= 3 ? [`No backup since ${when}. Look at the family-backup repository in GitHub, under Actions.`, true] : saved.note ? [`Backup made ${when}, but please look: ${saved.note}.`, true] : [`Last backup ${when}`, false];
+  }
+  const body = () => `${backup()[1] ? `<p class="warn">${h(backup()[0])}</p>` : ''}${failed.length ? `<p class="warn" role="alert">${failed.join(' and ')} could not be loaded. Check your connection.</p>` : ''}${R || L ? `<section><h2>Today</h2>${now()}</section>` : ''}
     <section><h2>Our apps</h2>${menu.apps.length ? `<div class="apps">${menu.apps.filter(a => good(a.url)).map(a => `<a href="${h(a.url)}" style="--c:${hex(a.color, '#171112')};--k:${hex(a.ink, '#ffffff')}"${/^https/.test(a.url) ? ' target="_blank" rel="noopener"' : ''}><b>${h(a.name)}</b><span>${h(a.about)}</span></a>`).join('')}</div>` : '<p>No apps have been chosen for you yet.</p>'}</section>
-    <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>`;
+    <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}`;
   function draw() {
     const t = new Date().getHours(), hi = t < 5 ? 'Good night' : t < 12 ? 'Good morning' : t < 18 ? 'Good afternoon' : 'Good evening';
     app.innerHTML = `<header style="display:grid;gap:6px"><p class="soft">${day(today())}</p><h1>${hi}${me ? ', ' + h(me.name) : ''}</h1></header>${R || L ? `<label class="find">${ICO.find}<input id="q" type="search" placeholder="${R && L ? 'Search recipes, books, games' : R ? 'Recipes and ingredients' : 'Books and games'}" aria-label="Search everything" autocomplete="off" value="${h(q)}"></label>` : ''}<div id="body" style="display:grid;gap:28px"></div>`;

@@ -48,3 +48,7 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `home/` is the front door: today (dinner, groceries, loans due, game for tonight), one search over recipes, stock, books and games, and the apps this person may use. Needs `supabase/012_family_home.sql` for the game of the evening.
 - Links into the apps: `/family-recipes/?open=recipe.<id>`, `stock.<id>`, `groceries` or `week`; `/family-recipes/library/?item=<id>` or `?shelf=<id>`. With `&from=home`, Back returns to the home page.
 - `FamilyApps.label([{ a, b, place, qr }])` in `apps.js` makes a link that opens the label printer with those labels ready.
+
+## Backup
+
+A private repository `family-backup` copies all tables and photos every night and can put them back; `supabase/013_backup.sql` gives it what it needs. New tables are included by themselves. Tables with a column named token, secret or password are never copied. On a new project, run the SQL files in this order: 001 to 009, `library.sql`, then 010 and later.
