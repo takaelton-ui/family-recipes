@@ -196,7 +196,7 @@ window.Family = function (c) {
       const head = `<header class="row"><h2>${st && st.linked ? esc(st.name || 'Oven') : 'Oven'}</h2><button type="button" class="icon" data-a="close" aria-label="Close">${icon('close')}</button></header>`;
       if (!st) { d.innerHTML = head + '<p class="say" role="status">Looking for the oven…</p>'; return; }
       if (st.error) { d.innerHTML = head + `<p>${esc(st.error)}</p><button class="btn" data-a="retry">Try again</button>${/set up/i.test(st.error) ? '' : '<button class="btn second" data-a="connect">Connect the oven</button>'}`; return; }
-      if (st.code) { d.innerHTML = head + `<p>Open Home Connect, sign in with the account of your Home Connect app, and allow everything it asks.</p><p class="code">${esc(st.code)}</p><a class="btn" href="${esc(/^https:\/\/([\w-]+\.)*home-connect\.com\//.test(st.url) ? st.url : 'https://api.home-connect.com/security/oauth/device_verify')}" target="_blank" rel="noopener noreferrer">Open Home Connect</a><p class="say" role="status">Waiting for you to finish there. Keep this screen open.</p>`; return; }
+      if (st.code) { d.innerHTML = head + `<p>Open Home Connect, sign in with the account of your Home Connect app, and allow everything it asks.</p><p class="code">${esc(st.code)}</p><a class="btn" href="${esc(/^https:\/\/([\w-]+\.)*home-connect\.com\//.test(st.url) ? st.url : 'https://api.home-connect.com/security/oauth/device_verify')}" target="_blank" rel="noopener noreferrer">Open Home Connect</a><p class="say" role="status">${st.back ? 'Checking whether you have finished there…' : 'Waiting for you to finish there.'}</p><p class="muted">When you come back, the app connects by itself. This can take half a minute.</p>`; return; }
       if (!st.linked) { d.innerHTML = head + '<p>Connect your Bosch oven once. After that, this app can send the heating type, temperature and time to it.</p><button class="btn" data-a="connect">Connect the oven</button><p class="say" role="status"></p>'; return; }
       const r = st.running, news = !st.online ? 'The oven is not online. Check that it is on and connected to Wi-Fi.' : r ? `Now on${r.temp ? ' at ' + r.temp + ' °C' : ''}${left(r.left)}.` : st.door && st.door !== 'Closed' && st.door !== 'Locked' ? 'The door is open.' : 'Ready.';
       d.innerHTML = head + `<p class="now_">${news}</p>${r ? '<button class="btn danger" data-a="stop">Stop the oven</button>' : ''}${st.online ? `<fieldset><legend>Heating</legend><div class="seg">${[['both', 'Top and bottom'], ['hot', 'Hot air']].map(([k, l]) => `<button type="button" data-heat="${k}" aria-pressed="${v.heat === k}">${l}</button>`).join('')}</div></fieldset>
@@ -206,10 +206,19 @@ window.Family = function (c) {
     }
     const load = async () => { st = null; draw(); try { st = await S.oven({ do: 'state' }); } catch (e) { st = { error: e.message }; } if (d.open) draw(); };
     async function connect() {
-      say('Starting…'); let c; try { c = await S.oven({ do: 'connect' }); } catch (e) { st = { error: e.message }; draw(); return; }
-      st = c; draw(); let wait = c.wait; const end = Date.now() + c.seconds * 1000;
-      while (d.open && !stopPoll && Date.now() < end) { await new Promise(r => setTimeout(r, wait * 1000)); if (!d.open) return; try { const p = await S.oven({ do: 'poll', device: c.device }); if (p.linked) { toast('The oven is connected'); return load(); } if (p.slower) wait += 5; } catch (e) { st = { error: e.message }; draw(); return; } }
-      if (d.open) { st = { error: 'The code has expired. Connect again.' }; draw(); }
+      say('Starting…'); let x; try { x = await S.oven({ do: 'connect' }); } catch (e) { st = { error: e.message }; draw(); return; }
+      x.end = Date.now() + x.seconds * 1000; keepWait(x); return follow(x);
+    }
+    // Home Connect sends you back to the main page of this app, so the code is kept and picked up again there.
+    async function follow(x) {
+      st = x; draw(); let wait = x.wait, first = x.back;
+      while (d.open && !stopPoll && Date.now() < x.end) {
+        if (!first) await new Promise(r => setTimeout(r, wait * 1000)); first = false; if (!d.open) return;
+        try { const p = await S.oven({ do: 'poll', device: x.device }); if (p.linked) { keepWait(null); toast('The oven is connected'); return load(); } if (p.slower) wait += 5; }
+        catch (e) { if (e.net) continue; // the phone was asleep or offline for a moment
+          keepWait(null); let now = null; try { now = await S.oven({ do: 'state' }); } catch (e2) { /* show the first message */ } st = now && now.linked ? now : { error: e.message }; if (d.open) draw(); return; }
+      }
+      if (d.open) { keepWait(null); st = { error: 'The code has expired. Connect again.' }; draw(); }
     }
     d.addEventListener('click', async e => {
       if (e.target === d) return d.close(); const b = e.target.closest('button'); if (!b || b.disabled) return; const a = b.dataset.a;
@@ -225,8 +234,12 @@ window.Family = function (c) {
         else { toast(a === 'stop' ? 'The oven has stopped' : 'The oven is on'); setTimeout(() => { if (d.open) load(); }, 1500); }
       } catch (e2) { say(e2.message, true); b.disabled = false; }
     });
-    d.addEventListener('close', () => { stopPoll = true; d.remove(); }); document.body.append(d); d.showModal(); load();
+    d.addEventListener('close', () => { stopPoll = true; d.remove(); }); document.body.append(d); d.showModal(); const w = set ? null : waiting(); if (w) follow({ ...w, back: true }); else load();
   }
+  const keepWait = x => kept('ovenwait', x ? JSON.stringify({ device: x.device, code: x.code, url: x.url, wait: x.wait, end: x.end }) : 'no');
+  const waiting = () => { try { const x = JSON.parse(kept('ovenwait')); return x && x.device && x.end > Date.now() + 3000 ? x : null; } catch (e) { return null; } };
+  // Called when the app opens or comes back into view: finish connecting without starting over.
+  const resumeOven = () => { if (!S.demo && waiting() && !$('dialog')) ovenSheet(null); };
   const ovenBtn = (x, cls) => x ? `<button class="btn ${cls || 'second'}" data-do="oven" data-t="${x.temp}" data-fan="${x.fan || ''}" data-m="${x.minutes || ''}">${icon('oven')}Oven: ${x.temp} °C${x.minutes ? ', ' + time(x.minutes) : ''}</button>` : '';
 
   // ---------- share and print ----------
@@ -296,5 +309,5 @@ window.Family = function (c) {
   const made = r => { const xs = (db.diary || []).filter(x => x.recipe_id === r.id).sort((a, b) => a.made_on < b.made_on ? 1 : -1); return `<section class="made"><div class="row"><h2>Cooking diary</h2></div>${xs.length ? `<ul>${xs.slice(0, 5).map(x => `<li><button data-do="diaryedit" data-id="${esc(x.id)}"><b>${day(x.made_on, { day: 'numeric', month: 'long', year: 'numeric' })}</b>${x.note ? `<span>${esc(x.note)}</span>` : ''}</button></li>`).join('')}</ul>` : '<p class="muted">Not made yet.</p>'}<button class="btn second" data-do="made">We made this</button></section>`; };
   const shortcuts = () => `<nav class="ways" aria-label="More">${[['votes', 'heart', 'What shall we eat?'], ['useup', 'leaf', 'Use it up'], ['books', 'books', 'Cookbooks'], ['diary', 'note', 'Diary'], ['todo', 'list', 'To finish']].map(([k, i, l]) => `<button data-do="${k}">${icon(i)}${l}${k === 'votes' && matches().length ? `<i>${matches().length}</i>` : k === 'todo' && unfinished().length ? `<small>${unfinished().length}</small>` : ''}</button>`).join('')}</nav>`;
   const shop = () => { if (!db.meals) return ''; const xs = upcoming(); return `<section><div class="row"><h2>From the week</h2><button class="link" data-do="week">Open the week</button></div><div class="seg" role="group" aria-label="How far ahead">${[7, 14].map(k => `<button data-do="reach" data-k="${k}" aria-pressed="${reach() === k}">Next ${k} days</button>`).join('')}</div>${xs.length ? `<p class="muted">${xs.map(m => { const r = find(m.recipe_id); return r ? esc(r.title) : ''; }).filter(Boolean).join(', ')}.</p>` : '<p class="muted">No meals planned.</p>'}</section>`; };
-  return { gapBox, ovenBtn, views, acts, forms, upcoming, recent, frozen, frozenIn, did, made, shortcuts, shop, addUrl, nextMeal };
+  return { resumeOven, gapBox, ovenBtn, views, acts, forms, upcoming, recent, frozen, frozenIn, did, made, shortcuts, shop, addUrl, nextMeal };
 };

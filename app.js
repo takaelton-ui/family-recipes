@@ -785,7 +785,7 @@
     if (sound) for (let i = 0; i < 6; i++) { const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime + i * .5; o.frequency.value = 880; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .35); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + .36); }
   }
   timerBox.onclick = e => { const b = e.target.closest('button'); if (!b) return; timers.splice(timers.findIndex(t => t.id === +b.parentNode.dataset.id), 1); drawTimers(); };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) awake(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { awake(); if (S.me && member(S.me)) F.resumeOven(); } });
   function again() { const y = scrollY; render(); scrollTo(0, y); }
   function serve(d) { const r = db.recipes.find(x => x.id === top().id), now = ui.k[r.id] ? Math.round((r.servings || 1) * ui.k[r.id]) : ui.serves[r.id] || r.servings || 1; delete ui.k[r.id]; ui.serves[r.id] = Math.min(99, Math.max(1, now + d)); again(); const b = $(`[data-do="${d < 0 ? 'less' : 'more'}"]`); if (b) b.focus({ preventScroll: true }); }
   function addRow(i) { $('#rows').insertAdjacentHTML('beforeend', rowHtml(i, true)); const r = $('#rows').lastElementChild; $('input', r).focus(); dirty = true; }
@@ -908,7 +908,7 @@
 
   // The Share button on the iPhone opens this app with ?add=the link. You still tap the button to fetch it.
   let sentLink = ''; try { const m = decodeURIComponent(new URLSearchParams(location.search).get('add') || '').match(/https?:\/\/\S+/); if (new URLSearchParams(location.search).has('add')) { sentLink = m ? m[0].slice(0, 2000) : ''; history.replaceState(null, '', location.pathname); } } catch (e) { /* not a usable link */ }
-  async function enter() { await reload(); stack = [{ v: S.demo || member(S.me) ? 'home' : 'stranger' }]; render(); if (sentLink && top().v === 'home') { go('web'); if ($('#link')) $('#link').value = sentLink; sentLink = ''; } }
+  async function enter() { await reload(); stack = [{ v: S.demo || member(S.me) ? 'home' : 'stranger' }]; render(); if (sentLink && top().v === 'home') { go('web'); if ($('#link')) $('#link').value = sentLink; sentLink = ''; } if (member(S.me)) F.resumeOven(); }
   (async () => {
     let backFromMs = false;
     try { backFromMs = await ON.start(); } catch (e) { fail(e); }
