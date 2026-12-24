@@ -350,19 +350,21 @@
     box.innerHTML = rows.map(x => `<section class="rail"><h2>${esc(x.title)}</h2>${x.why ? `<p class="muted">${esc(x.why)}</p>` : ''}<div class="track" tabindex="0" role="group" aria-label="${esc(x.title)}">${x.recipes.map(card).join('')}</div></section>`).join('') + '<h2 class="all">All recipes</h2>';
   }
   const nameOf = k => { const u = usage().by.get(k); return u ? u.item.en : k; };
-  // The cover story: another recipe with a good photo every day.
+  // The cover story: a recipe with a good photo that fits the time of day, another one every day.
   const notLead = () => { try { return JSON.parse(localStorage.getItem('notlead') || '[]'); } catch (e) { return []; } };
   function lead(show) {
-    const box = $('#lead'), day = Math.floor(Date.now() / 864e5), off = notLead(), xs = show ? db.recipes.filter(r => db.photos[r.photo_path] && r.category !== 'Ideas' && !off.includes(r.id)) : [];
+    const Z = window.Season, now = new Date(), box = $('#lead'), day = Math.floor(now / 864e5), off = notLead(), all = show ? db.recipes.filter(r => db.photos[r.photo_path] && r.category !== 'Ideas' && !off.includes(r.id)) : [];
+    const turn = r => { let h = day; for (const c of String(r.id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return Math.imul(h ^ h >>> 15, 2246822507) >>> 0; }, mix = l => l.sort((a, b) => turn(a) - turn(b));
+    const xs = [...mix(all.filter(r => Z.fits(r, now))), ...mix(all.filter(r => !Z.fits(r, now)))];
     if (!xs.length) { box.innerHTML = ''; return; }
     if (box.firstChild) return;
     let k = 0;
     const next = () => {
-      if (k >= Math.min(xs.length, 12) || !box.isConnected) return;
-      const r = xs[(day * 7 + k++ * 13) % xs.length], im = new Image();
+      if (k >= Math.min(xs.length, 40) || !box.isConnected) return;
+      const r = xs[k++], im = new Image();
       im.onerror = next;
       im.onload = () => { if (im.naturalWidth < 460 || im.naturalHeight < 300) return next(); if (!box.isConnected || box.firstChild || ui.q || active(ui.f) || ui.f.cat || ui.owner !== 'all') return;
-        box.innerHTML = `<button class="lead" data-do="open" data-id="${esc(r.id)}"><span class="shotbox"></span><span class="said"><b>${esc(r.title)}</b><span>${esc([r.cuisine, r.category, r.minutes ? time(r.minutes) : ''].filter(Boolean).join(', '))}</span></span></button><button class="link other" data-do="unlead" data-id="${esc(r.id)}">Not this one, show another</button>`; im.alt = ''; $('.shotbox', box).append(im); };
+        box.innerHTML = `<button class="lead" data-do="open" data-id="${esc(r.id)}"><span class="shotbox"></span><span class="said">${Z.fits(r, now) ? `<small>${Z.MEALS[Z.meal(now)][1]}</small>` : ''}<b>${esc(r.title)}</b><span>${esc([r.cuisine, r.category, r.minutes ? time(r.minutes) : ''].filter(Boolean).join(', '))}</span></span></button><button class="link other" data-do="unlead" data-id="${esc(r.id)}">Not this one, show another</button>`; im.alt = ''; $('.shotbox', box).append(im); };
       im.src = db.photos[r.photo_path];
     };
     next();

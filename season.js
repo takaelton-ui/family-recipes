@@ -20,8 +20,6 @@
     spring: r => (/asparagus|pea|spinach|lemon|herb|quinoa|radish/i.test(r.title) ? 2 : 0) + (r.category === 'Salad' ? 1 : 0),
     summer: r => (has(r, ['bbq']) ? 3 : 0) + (r.category === 'Salad' ? 2 : 0) + (has(r, ['smoothie']) ? 1 : 0) + (/frozen|skewer|grilled|ginger ale|lemon/i.test(r.title) ? 1 : 0),
     autumn: r => (/mushroom|pumpkin|butternut|squash|chicory|apple|pear|harvest|ragout/i.test(r.title) ? 3 : 0) + (r.category === 'Soup' ? 2 : 0),
-    breakfast: r => r.category === 'Breakfast' ? 3 : 0,
-    quick: r => ['Main', 'Soup', 'Salad'].includes(r.category) && r.minutes && r.minutes <= 35 ? 3 : 0,
     weekend: r => (r.category === 'Bread' ? 3 : 0) + (r.category === 'Main' && r.minutes >= 90 ? 3 : 0) + (r.category === 'Dessert' ? 2 : 0)
   };
   function occasion(now) {
@@ -32,6 +30,16 @@
     if (left >= 0 && left <= 12) return ['easter', 'For Easter'];
     return m < 2 || m === 11 ? ['winter', 'Warm winter food'] : m < 5 ? ['spring', 'Spring on the table'] : m < 8 ? ['summer', 'Made for summer'] : ['autumn', 'Autumn favourites'];
   }
+  // Breakfast until 12:00, lunch and brunch until 17:00, dinner after that.
+  const MEALS = { breakfast: ['Breakfast ideas', 'Breakfast idea'], lunch: ['Lunch and brunch ideas', 'Lunch or brunch idea'], dinner: ['Dinner ideas', 'Dinner idea'] };
+  const meal = now => { const h = now.getHours(); return h < 12 ? 'breakfast' : h < 17 ? 'lunch' : 'dinner'; };
+  const LUNCH = /\b(wraps?|sandwich|toastie|tuna melt|bowls?|omelette|frittata|halloumi|flatbread pizza|french toast|scrambled|eggs? with|egg muffins|falafel)\b/i, PART = /homemade (pasta|italian sausage)|sausage$|jerky|\bwraps?\b|sandwich|toastie|tuna melt/i;
+  const FITS = {
+    breakfast: r => r.category === 'Breakfast' ? 3 : 0,
+    lunch: r => has(r, ['lunch']) && r.category !== 'Breakfast' ? 4 : ['Salad', 'Soup'].includes(r.category) ? 3 : ['Main', 'Breakfast', 'Snack'].includes(r.category) && LUNCH.test(r.title) ? 3 : 0,
+    dinner: r => r.category === 'Main' && !PART.test(r.title) && !has(r, ['lunch']) ? 3 : 0
+  };
+  const fits = (r, now) => FITS[meal(now)](r) > 0;
   // o: { score(r), lacks(r) or null, uses(r) -> names of master ingredients, photo(r) }
   function picks(recipes, now, o) {
     const seed = Math.floor(day(now) / 864e5), mix = r => { let h = seed; for (const c of String(r.id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h / 4294967296; };
@@ -44,9 +52,11 @@
     const fresh = FRESH[now.getMonth()], named = {}; add('season', 'In season now', r => { const u = o.uses(r).filter(x => fresh.includes(x)); u.forEach(x => { named[x] = 1; }); return u.length * 2; }, '');
     const s = rows.find(x => x.key === 'season'); if (s) s.why = fresh.filter(x => s.recipes.some(r => o.uses(r).includes(x))).slice(0, 4).join(', ');
     if (o.lacks && now.getDate() >= 22) add('cupboard', 'End of the month: from our own cupboard', r => { const n = o.lacks(r); return n <= 4 && r.category !== 'Sauce' ? 6 - n : 0; }, 'Few things to buy');
-    const w = now.getDay(), hr = now.getHours();
-    if (hr >= 5 && hr < 10) add('breakfast', 'Good morning', RULES.breakfast); else if (w === 0 || w === 6) add('weekend', 'Time to cook this weekend', RULES.weekend); else add('quick', 'Quick tonight', RULES.quick, 'Up to 35 minutes');
+    const w = now.getDay(), m = meal(now), late = m === 'dinner' && w > 0 && w < 6;
+    if (w === 0 || w === 6) add('weekend', 'Time to cook this weekend', RULES.weekend);
+    add('meal', MEALS[m][0], r => FITS[m](r) && FITS[m](r) + (late && r.minutes && r.minutes <= 35 ? 3 : 0));
+    const at = rows.findIndex(x => x.key === 'meal'); if (at > 0) rows.unshift(rows.splice(at, 1)[0]);
     return rows;
   }
-  root.Season = { picks, occasion, easter };
+  root.Season = { picks, occasion, easter, meal, fits, MEALS };
 })(typeof window === 'undefined' ? globalThis : window);
