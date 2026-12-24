@@ -19,7 +19,7 @@ async function table(method: string, query = "", body?: unknown) {
   if (!r.ok) { console.error("table", r.status, (await r.text()).slice(0, 300)); throw new Say("The database needs the oven update from Claude first (the SQL file in the chat)."); }
   return await r.json();
 }
-type Link = { refresh_token: string; access_token: string; expires_at: string; ha_id: string; name: string };
+type Link = { refresh_token: string; access_token: string; expires_at: string; ha_id: string; name: string; linked_at: string };
 const link = async (): Promise<Link | null> => (await table("GET", "?id=eq.1&select=*"))[0] ?? null;
 
 // ---------- signing in to Home Connect ----------
@@ -38,6 +38,18 @@ async function token(l: Link, force = false): Promise<string> {
   console.error("refresh", status, d.error, d.error_description);
   if (d.error === "invalid_grant") { await table("DELETE", "?id=eq.1"); throw new Say("The link with Home Connect has ended. Connect the oven again."); }
   throw new Say("Home Connect did not answer. Try again in a minute.");
+}
+
+// While you approve in Home Connect, the row keeps the code (in ha_id, with an empty refresh_token), so any phone or browser can finish.
+const pending = (l: Link | null) => !!l && !l.refresh_token;
+async function finish(device: string): Promise<{ linked?: true; slower?: boolean }> {
+  const { ok, d } = await oauth("token", { grant_type: "device_code", device_code: device, client_id: env("HOMECONNECT_CLIENT_ID"), ...secret() });
+  if (ok && d.access_token) { await keep(d, { ha_id: "", name: "", linked_at: new Date().toISOString() }); return { linked: true }; }
+  if (d.error === "authorization_pending" || d.error === "slow_down") return { slower: d.error === "slow_down" };
+  const now = await link(); if (now?.refresh_token && Date.now() - Date.parse(now.linked_at) < 600_000) return { linked: true }; // another screen was just ahead of us
+  console.error("poll", d.error, d.error_description);
+  if (pending(now) && now!.ha_id === device) await table("DELETE", "?id=eq.1");
+  throw new Say(d.error === "access_denied" ? "The sign-in was refused." : d.error === "expired_token" ? "The code has expired. Start again." : "Home Connect did not finish the sign-in: " + String(d.error_description ?? d.error ?? "unknown").slice(0, 160));
 }
 
 // ---------- the oven ----------
@@ -103,16 +115,21 @@ Deno.serve(async (req) => {
     if (b.do === "connect") {
       const { ok, status, d } = await oauth("device_authorization", { client_id: id, scope: "IdentifyAppliance Oven-Monitor Oven-Control" });
       if (!ok || !d.device_code) { console.error("device", status, d.error, d.error_description); throw new Say(/client/i.test(String(d.error)) ? "Home Connect does not know this client ID yet. Check it in Supabase, and that the application uses Device Flow. A new application can take 15 minutes." : "Home Connect did not start the sign-in. Try again in a few minutes."); }
-      return reply(200, { code: d.user_code, url: d.verification_uri_complete ?? d.verification_uri, device: d.device_code, wait: Math.max(5, Number(d.interval) || 5), seconds: Number(d.expires_in) || 300 });
+      const secs = Number(d.expires_in) || 300;
+      if (!(await link())?.refresh_token) await table("POST", "", { id: 1, refresh_token: "", access_token: "", ha_id: String(d.device_code), name: "", expires_at: new Date(Date.now() + secs * 1000).toISOString() });
+      return reply(200, { code: d.user_code, url: d.verification_uri_complete ?? d.verification_uri, device: d.device_code, wait: Math.max(5, Number(d.interval) || 5), seconds: secs });
     }
     if (b.do === "poll") {
-      const { ok, d } = await oauth("token", { grant_type: "device_code", device_code: String(b.device ?? "").slice(0, 500), client_id: id, ...secret() });
-      if (ok && d.access_token) { await keep(d, { ha_id: "", name: "", linked_at: new Date().toISOString() }); return reply(200, { linked: true }); }
-      if (d.error === "authorization_pending" || d.error === "slow_down") return reply(200, { waiting: true, slower: d.error === "slow_down" });
-      console.error("poll", d.error, d.error_description);
-      throw new Say(d.error === "access_denied" ? "The sign-in was refused." : d.error === "expired_token" ? "The code has expired. Start again." : "Home Connect did not finish the sign-in: " + String(d.error_description ?? d.error ?? "unknown").slice(0, 160));
+      const f = await finish(String(b.device ?? "").slice(0, 2000));
+      return reply(200, f.linked ? { linked: true } : { waiting: true, slower: f.slower });
     }
-    const l = await link(); if (!l) return reply(200, { linked: false });
+    let l = await link();
+    if (pending(l)) {
+      if (Date.parse(l!.expires_at) < Date.now()) { await table("DELETE", "?id=eq.1"); l = null; }
+      else if (b.do === "state") { if (!(await finish(l!.ha_id)).linked) return reply(200, { linked: false, pending: true }); l = await link(); }
+      else if (b.do !== "forget") l = null;
+    }
+    if (!l) return reply(200, { linked: false });
     if (b.do === "state") return reply(200, await state(l));
     if (b.do === "send") return reply(200, await send(l, b));
     if (b.do === "stop") { const o = await findOven(l); await hc(l, "DELETE", "/" + encodeURIComponent(o.haId) + "/programs/active"); return reply(200, { stopped: true }); }

@@ -188,7 +188,7 @@ window.Family = function (c) {
 
   // ---------- the oven ----------
   function ovenSheet(set) {
-    const d = document.createElement('dialog'); d.className = 'oven'; let st = null, stopPoll = false; const v = { heat: 'both', temp: 180, minutes: 0, ...(set || {}) }, base = v.temp, fan = v.fan || Math.max(30, base - 20);
+    const d = document.createElement('dialog'); d.className = 'oven'; let st = null, stopPoll = false, turn = null; const v = { heat: 'both', temp: 180, minutes: 0, ...(set || {}) }, base = v.temp, fan = v.fan || Math.max(30, base - 20);
     const say = (t, bad) => { const p = $('.say', d); if (p) { p.textContent = t || ''; p.classList.toggle('bad', !!bad); } };
     const read = () => { const t = $('[name=temp]', d), m = $('[name=min]', d); if (t) { v.temp = Math.round(+t.value) || 0; v.minutes = Math.round(+m.value) || 0; } };
     const left = s => s > 0 ? ', ' + time(Math.max(1, Math.round(s / 60))) + ' left' : '';
@@ -197,6 +197,7 @@ window.Family = function (c) {
       if (!st) { d.innerHTML = head + '<p class="say" role="status">Looking for the oven…</p>'; return; }
       if (st.error) { d.innerHTML = head + `<p>${esc(st.error)}</p><button class="btn" data-a="retry">Try again</button>${/set up/i.test(st.error) ? '' : '<button class="btn second" data-a="connect">Connect the oven</button>'}`; return; }
       if (st.code) { d.innerHTML = head + `<p>Open Home Connect, sign in with the account of your Home Connect app, and allow everything it asks.</p><p class="code">${esc(st.code)}</p><a class="btn" href="${esc(/^https:\/\/([\w-]+\.)*home-connect\.com\//.test(st.url) ? st.url : 'https://api.home-connect.com/security/oauth/device_verify')}" target="_blank" rel="noopener noreferrer">Open Home Connect</a><p class="say" role="status">${st.back ? 'Checking whether you have finished there…' : 'Waiting for you to finish there.'}</p><p class="muted">When you come back, the app connects by itself. This can take half a minute.</p>`; return; }
+      if (st.pending) { d.innerHTML = head + '<p class="say" role="status">Waiting for Home Connect to confirm…</p><p class="muted">Have you approved everything there? Then stay here, it can take half a minute.</p><button class="btn second" data-a="connect">Start over</button>'; return; }
       if (!st.linked) { d.innerHTML = head + '<p>Connect your Bosch oven once. After that, this app can send the heating type, temperature and time to it.</p><button class="btn" data-a="connect">Connect the oven</button><p class="say" role="status"></p>'; return; }
       const r = st.running, news = !st.online ? 'The oven is not online. Check that it is on and connected to Wi-Fi.' : r ? `Now on${r.temp ? ' at ' + r.temp + ' °C' : ''}${left(r.left)}.` : st.door && st.door !== 'Closed' && st.door !== 'Locked' ? 'The door is open.' : 'Ready.';
       d.innerHTML = head + `<p class="now_">${news}</p>${r ? '<button class="btn danger" data-a="stop">Stop the oven</button>' : ''}${st.online ? `<fieldset><legend>Heating</legend><div class="seg">${[['both', 'Top and bottom'], ['hot', 'Hot air']].map(([k, l]) => `<button type="button" data-heat="${k}" aria-pressed="${v.heat === k}">${l}</button>`).join('')}</div></fieldset>
@@ -204,8 +205,18 @@ window.Family = function (c) {
         <p class="muted">${set ? 'Hot air is set 20 °C lower, as most recipes are for top and bottom heat. ' : ''}Leave the minutes empty to preheat.</p>
         <button class="btn" data-a="send">Put it on the oven</button><button class="btn second" data-a="start" ${st.start ? '' : 'disabled'}>Start the oven now</button>${st.start ? '' : '<p class="muted">To start from here, first allow remote start on the oven itself. It switches off again after about a day.</p>'}` : '<button class="btn" data-a="retry">Try again</button>'}<p class="say" role="status"></p>`;
     }
-    const load = async () => { st = null; draw(); try { st = await S.oven({ do: 'state' }); } catch (e) { st = { error: e.message }; } if (d.open) draw(); };
+    const load = async () => {
+      st = null; draw(); const end = Date.now() + 300000, mine = turn = {};
+      for (;;) {
+        try { st = await S.oven({ do: 'state' }); } catch (e) { st = { error: e.message }; }
+        if (!d.open || mine !== turn) return; draw();
+        if (!st.pending) { if (st.linked) keepWait(null); return; }
+        await new Promise(r => setTimeout(r, 6000)); if (!d.open || mine !== turn) return;
+        if (Date.now() > end) { st = { error: 'Home Connect has not confirmed it yet. Connect again.' }; draw(); return; }
+      }
+    };
     async function connect() {
+      turn = {};
       say('Starting…'); let x; try { x = await S.oven({ do: 'connect' }); } catch (e) { st = { error: e.message }; draw(); return; }
       x.end = Date.now() + x.seconds * 1000; keepWait(x); return follow(x);
     }
@@ -239,7 +250,8 @@ window.Family = function (c) {
   const keepWait = x => kept('ovenwait', x ? JSON.stringify({ device: x.device, code: x.code, url: x.url, wait: x.wait, end: x.end }) : 'no');
   const waiting = () => { try { const x = JSON.parse(kept('ovenwait')); return x && x.device && x.end > Date.now() + 3000 ? x : null; } catch (e) { return null; } };
   // Called when the app opens or comes back into view: finish connecting without starting over.
-  const resumeOven = () => { if (!S.demo && waiting() && !$('dialog')) ovenSheet(null); };
+  const resumeOven = () => { if (S.demo || $('dialog')) return; const back = fromHC; fromHC = false; if (back || waiting()) ovenSheet(null); };
+  let fromHC = /(^|\.)(home-connect\.com|singlekey-id\.com)$/.test((() => { try { return new URL(document.referrer).hostname; } catch (e) { return ''; } })());
   const ovenBtn = (x, cls) => x ? `<button class="btn ${cls || 'second'}" data-do="oven" data-t="${x.temp}" data-fan="${x.fan || ''}" data-m="${x.minutes || ''}">${icon('oven')}Oven: ${x.temp} °C${x.minutes ? ', ' + time(x.minutes) : ''}</button>` : '';
 
   // ---------- share and print ----------
