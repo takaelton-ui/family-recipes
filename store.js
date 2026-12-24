@@ -31,10 +31,12 @@
     ];
     [['Main', 'British', ['Oven', 'Chicken']], ['Soup', '', ['Vegetarian', 'Stovetop']], ['Main', 'Dutch', ['Stovetop']], ['Dessert', 'British', ['Oven', 'Vegetarian']]].forEach(([category, cuisine, tags], i) => Object.assign(recipes[i], { category, cuisine, tags }));
     let ratings = [['d1', 'a', 5], ['d1', 'b', 4], ['d2', 'b', 5], ['d3', 'a', 4], ['d4', 'a', 4], ['d4', 'b', 5]].map(([recipe_id, user_id, stars]) => ({ recipe_id, user_id, stars }));
+    const st = (en, nl, brand, grp, status, counts, swap) => ({ id: 's' + ++n, en, nl, brand, grp, status, counts: counts || en.toLowerCase(), swap: swap || '', note: '' });
+    let stock = [st('Olive oil', 'Olijfolie', '', 'Oils and vinegar', 'low'), st('Dried thyme', 'Gedroogde tijm', '', 'Spices and seasoning', 'in', '', 'thyme'), st('Ground cumin', 'Gemalen komijn', '', 'Spices and seasoning', 'in', 'cumin'), st('Cinnamon', 'Kaneel', '', 'Spices and seasoning', 'in'), st('Flour', 'Bloem', '', 'Baking', 'in'), st('Raw cane sugar', 'Ruwe rietsuiker', '', 'Baking', 'in', 'cane sugar', 'sugar'), st('Mustard', 'Mosterd', '', 'Sauces and spreads', 'out'), st('Vegetable stock cubes', 'Groentebouillon', '', 'Spices and seasoning', 'in', 'stock cubes'), st('Red lentils', 'Rode linzen', '', 'Grains and pasta', 'in'), st('Onions', 'Uien', '', 'Vegetables', 'in')];
     const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
     return {
       demo: true, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
-      load: async () => copy({ members, recipes, ratings, names }),
+      load: async () => copy({ members, recipes, ratings, names, stock }),
       save: async (r, id) => {
         if (id) { const x = recipes.find(y => y.id === id); Object.assign(x, copy(pick(r))); return id; }
         const x = { ...mk('', null, 4, null, [], []), ...copy(pick(r)) }; recipes.push(x); return x.id;
@@ -42,6 +44,8 @@
       remove: async id => { recipes.splice(recipes.findIndex(x => x.id === id), 1); },
       rate: async (id, stars) => { ratings = ratings.filter(x => !(x.recipe_id === id && x.user_id === 'a')); if (stars) ratings.push({ recipe_id: id, user_id: 'a', stars }); },
       learn: async xs => { for (const x of xs) { const o = names.find(y => y.en === x.en); if (o) Object.assign(o, x); else names.push({ grp: '', same_as: '', ...x }); } },
+      stockSave: async x => { const o = x.id && stock.find(y => y.id === x.id); if (o) Object.assign(o, x); else stock.push({ nl: '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '', ...x, id: 's' + ++n }); },
+      stockDrop: async id => { stock = stock.filter(x => x.id !== id); },
       addPhoto: async f => { const p = 'p' + ++n; photos.set(p, URL.createObjectURL(await shrink(f))); return p; },
       dropPhoto: async () => {}, photoUrls: async ps => Object.fromEntries(ps.map(p => [p, photos.get(p) || window.DishArt.scene(p.slice(5))]))
     };
@@ -49,7 +53,7 @@
 
   function cloud() {
     const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
-    const ok = ({ data, error }) => { if (error) throw new Error(/schema cache|column .* does not exist|null value in column "servings"/i.test(error.message) ? 'The database needs the update from Claude first (step 1 in the chat).' : error.message); return data; };
+    const ok = ({ data, error }) => { if (error) throw new Error(/schema cache|relation .* does not exist|column .* does not exist|null value in column "servings"/i.test(error.message) ? 'The database needs the update from Claude first (the SQL file in the chat).' : error.message); return data; };
     async function all(table, order) { // Supabase returns at most 1000 rows per request
       const out = [];
       for (let i = 0; ; i += 1000) {
@@ -64,13 +68,20 @@
       signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; },
       password: async password => { ok(await sb.auth.updateUser({ password })); },
       load: async () => {
-        const [members, recipes, ratings, names] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en'])]);
-        return { members, recipes, ratings, names };
+        const [members, recipes, ratings, names, stock] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), all('stock', ['en', 'id']).catch(e => { if (/update from Claude/.test(e.message)) return null; throw e; })]); // null: the table is not there yet
+        return { members, recipes, ratings, names, stock };
       },
       save: async (r, id) => ok(id ? await sb.from('recipes').update(pick(r)).eq('id', id).select('id').single() : await sb.from('recipes').insert(pick(r)).select('id').single()).id,
       remove: async id => { ok(await sb.from('recipes').delete().eq('id', id)); },
       rate: async (id, stars) => { ok(stars ? await sb.from('ratings').upsert({ recipe_id: id, user_id: s.me, stars }) : await sb.from('ratings').delete().eq('recipe_id', id).eq('user_id', s.me)); },
       learn: async xs => { if (xs.length) ok(await sb.from('ingredient_names').upsert(xs)); },
+      stockSave: async ({ id, en, nl, brand, grp, status, note, counts, swap }) => {
+        const x = Object.fromEntries(Object.entries({ en, nl, brand, grp, status, note, counts, swap }).filter(e => e[1] !== undefined));
+        const { data, error } = id ? await sb.from('stock').update(x).eq('id', id).select('id') : await sb.from('stock').insert(x).select('id');
+        if (error && error.code === '23505') throw new Error('This name is already on the list.');
+        if (!ok({ data, error }).length) throw new Error('This item was removed on the other phone.');
+      },
+      stockDrop: async id => { ok(await sb.from('stock').delete().eq('id', id)); },
       addPhoto: async f => { const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, await shrink(f), { contentType: 'image/jpeg', cacheControl: '31536000' })); return p; },
       dropPhoto: async p => { ok(await sb.storage.from('photos').remove([p])); },
       photoUrls: async ps => {

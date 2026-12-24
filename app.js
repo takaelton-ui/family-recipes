@@ -2,13 +2,13 @@
   'use strict';
   const T = window.RecipeText, S = window.Store, ON = window.OneNote, Art = window.DishArt, Web = window.RecipeWeb, P = window.Pantry;
   const CATS = ['Breakfast', 'Main', 'Side', 'Soup', 'Salad', 'Sauce', 'Bread', 'Snack', 'Dessert', 'Drink', 'Ideas'];
-  const noFilter = () => ({ cat: '', cuisine: '', tag: '', max: 0, min: 0, extra: '', has: [], not: [] });
+  const noFilter = () => ({ cat: '', cuisine: '', tag: '', max: 0, min: 0, extra: '', miss: '', has: [], not: [] });
   const root = document.getElementById('app'), toastBox = document.getElementById('toast');
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
 
-  const db = { members: [], recipes: [], ratings: [], names: [], photos: {} };
-  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'used', iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
+  const db = { members: [], recipes: [], ratings: [], names: [], stock: [], photos: {} };
+  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
   let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
 
   // ---------- helpers ----------
@@ -55,13 +55,39 @@
         uses.of.set(r.id, set); for (const [k, m] of set) { if (!uses.by.has(k)) uses.by.set(k, { item: m, ids: [] }); uses.by.get(k).ids.push(r.id); } } }
     return uses;
   }
+  // ---------- what is at home ----------
+  const STATUS = { in: 'In stock', low: 'Low', out: 'Out', check: 'Check' }, MISS = { all: ['We have everything', 0], n3: ['Missing up to 3', 3], n5: ['Missing up to 5', 5] };
+  let shelf_ = null;
+  const itemKey = s => { const m = s && P.exact(s); return (m ? m.en : s || '').trim().toLowerCase(); }; // whole names only: "chicken spice" is not chicken
+  function atHome() { // ingredient -> the best product we have for it
+    if (!shelf_) { shelf_ = new Map();
+      const put = (k, s, swap) => { const rank = (swap ? 2 : 0) + (s.status === 'low' ? 1 : 0), o = shelf_.get(k); if (k && (!o || rank < o.rank)) shelf_.set(k, { s, swap, rank }); };
+      for (const s of db.stock || []) if (s.status === 'in' || s.status === 'low') { put(itemKey(s.counts), s, false); put(itemKey(s.swap), s, true); } }
+    return shelf_;
+  }
+  const stocked = () => !!(db.stock && db.stock.length);
+  const lacks = r => [...usage().of.get(r.id)].filter(([k]) => k !== 'water' && !atHome().has(k)).map(([k, m]) => ({ k, m }));
+  const lineNote = i => { // what to say under one ingredient line
+    const xs = P.matches(i).map(m => [m, atHome().get(m.en.toLowerCase())]).filter(([m]) => m.en !== 'Water'); if (!xs.length) return '';
+    if (xs.some(x => !x[1])) return '<i class="st-need">Not on the home list</i>';
+    const sw = xs.find(x => x[1].swap); if (sw) return `<i class="st-low">Use ${esc(sw[1].s.en)}</i>`;
+    return xs.some(x => x[1].s.status === 'low') ? '<i class="st-low">Running low</i>' : '';
+  };
+  const sayMiss = r => { if (!r.ingredients.some(i => !i.head)) return ''; const n = lacks(r).length; return n ? 'Need ' + n : 'Have all'; };
+  const statusPick = s => `<select class="stat ${s.status}" data-stat="${esc(s.id)}" aria-label="Status of ${esc(s.en)}">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const stockRow = s => `<div class="sk"><button data-do="stockitem" data-id="${esc(s.id)}"><b>${esc(s.en)}</b><small>${[s.nl && `<span lang="nl">${esc(s.nl)}</span>`, s.brand && esc(s.brand)].filter(Boolean).join(', ')}</small>${s.status === 'check' && s.note ? `<small class="why">${esc(s.note)}</small>` : ''}</button>${statusPick(s)}</div>`;
+  function homeBox(r) {
+    if (!stocked() || !r.ingredients.some(i => !i.head)) return '';
+    const all = [...usage().of.get(r.id).keys()].filter(k => k !== 'water').length, xs = lacks(r);
+    return `<section class="need"><h3>${xs.length ? `We have ${all - xs.length} of ${all}` : 'We have everything'}</h3>${xs.length ? `<p>Still needed. Tap anything you do have.</p><div class="tags">${xs.map(({ k, m }) => `<button data-do="gotit" data-k="${esc(k)}" aria-label="We have ${esc(m.en)}">${icon('plus')}${esc(m.en)}</button>`).join('')}</div>` : ''}</section>`;
+  }
   const count = (get, list) => { const m = new Map(); for (const r of list || db.recipes) for (const v of [].concat(get(r))) if (v) m.set(v, (m.get(v) || 0) + 1); return m; };
-  const active = f => [f.cat, f.cuisine, f.tag, f.max, f.min, f.extra].filter(Boolean).length + f.has.length + f.not.length;
+  const active = f => [f.cat, f.cuisine, f.tag, f.max, f.min, f.extra, f.miss].filter(Boolean).length + f.has.length + f.not.length;
   const EXTRA = { photo: ['Has a photo', r => !!r.photo_path], video: ['Has a video', r => !!r.video_url], steps: ['Has written steps', r => r.steps.length > 0], todo: ['Still to complete', r => !r.ingredients.length || !r.steps.length], unrated: ['Not rated yet', r => !score(r.id)] };
   function passes(r, f) {
     const has = usage().of.get(r.id);
     return (!f.cat || r.category === f.cat) && (!f.cuisine || r.cuisine === f.cuisine) && (!f.tag || r.tags.includes(f.tag)) && (!f.max || (r.minutes && r.minutes <= f.max)) && (!f.min || score(r.id) >= f.min) &&
-      (!f.extra || EXTRA[f.extra][1](r)) && f.has.every(k => has.has(k)) && !f.not.some(k => has.has(k));
+      (!f.extra || EXTRA[f.extra][1](r)) && (!f.miss || (has.size > 0 && lacks(r).length <= MISS[f.miss][1])) && f.has.every(k => has.has(k)) && !f.not.some(k => has.has(k));
   }
   // Short words must start a word ("ui" is not "fruit"); longer ones also match other forms ("banaan" finds "bananen").
   function hits(hay, w) {
@@ -82,7 +108,7 @@
     Object.assign(db, d);
     for (const r of db.recipes) r.steps = r.steps.map(x => typeof x === 'string' ? { text: x } : x);
     for (const r of db.recipes) { r.tags = r.tags || []; r.category = r.category || ''; r.cuisine = r.cuisine || ''; }
-    T.learn(db.names.map(n => [n.en, n.nl])); P.build(db.names); uses = null;
+    T.learn(db.names.map(n => [n.en, n.nl])); P.build(db.names); uses = null; shelf_ = null;
     try { db.photos = await S.photoUrls(db.recipes.flatMap(photosOf)); } catch (e) { console.error(e); }
   }
 
@@ -105,7 +131,7 @@
   const tabs = on => { const t = (k, i, l) => `<button data-do="${k}" ${on === k ? 'aria-current="page"' : ''}>${icon(i)}${l}</button>`; return `<nav class="tabs" aria-label="Main"><div>${t('home', 'book', 'Recipes')}${t('pantry', 'jar', 'Ingredients')}<button class="fab" data-do="add">${icon('plus')}Add</button>${t('settings', 'person', 'You')}</div></nav>`; };
   const cover = { title: 'Lemon roast chicken', ingredients: [] };
   const door = inner => `<main class="login"><div class="hero" style="--dish:${Art.look(cover).bg}">${Art.look(cover).svg}</div><div class="sheet"><div class="wrap">${inner}</div></div></main>`;
-  const ingList = (r, k) => `<ul class="ing">${r.ingredients.map((i, n) => i.head ? `<li class="head">${esc(i.head)}</li>` : `<li><button data-do="tick" data-n="${n}" aria-pressed="${!!(ui.ticks[r.id] && ui.ticks[r.id].has(n))}"><span class="tick">${icon('check')}</span><span><b>${esc(i.en || i.nl)}</b>${i.note ? ' <em>' + esc(i.note) + '</em>' : ''}${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : ''}</span><span class="amt">${esc([T.scale(i.amount, k, i.unit), i.unit].filter(Boolean).join(' '))}</span></button></li>`).join('')}</ul>`;
+  const ingList = (r, k, home) => `<ul class="ing">${r.ingredients.map((i, n) => i.head ? `<li class="head">${esc(i.head)}</li>` : `<li><button data-do="tick" data-n="${n}" aria-pressed="${!!(ui.ticks[r.id] && ui.ticks[r.id].has(n))}"><span class="tick">${icon('check')}</span><span><b>${esc(i.en || i.nl)}</b>${i.note ? ' <em>' + esc(i.note) + '</em>' : ''}${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : ''}${home ? lineNote(i) : ''}</span><span class="amt">${esc([T.scale(i.amount, k, i.unit), i.unit].filter(Boolean).join(' '))}</span></button></li>`).join('')}</ul>`;
   // YouTube only loads after a tap, so nothing is sent to it before that.
   function videoBox(r) {
     const v = Web.youtube(r.video_url); if (!v) return '';
@@ -144,11 +170,11 @@
       <div class="find"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Dish, ingredient, tag…" value="${esc(ui.q)}"></label><button class="icon sift" data-do="filters" aria-label="Filters">${icon('filter')}<i id="fn" hidden></i></button></div></div></div>
       <main class="wrap"><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
       <div id="cats" class="cats" role="group" aria-label="Category"></div><div id="pills" class="pills"></div>
-      <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort"><option value="name">name</option><option value="rating">rating</option><option value="time">time</option><option value="new">newest</option></select></label></div>
+      <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort"><option value="name">name</option><option value="rating">rating</option><option value="time">time</option><option value="new">newest</option>${stocked() ? '<option value="home">what we have</option>' : ''}</select></label></div>
       <div id="list" class="list"></div></main>${tabs('home')}</div>`,
 
-    pantry: () => `<div>${bar('Ingredients', '<button class="link" data-do="newitem">Add new</button>')}<main class="page wide"><label class="search">${icon('search')}<input id="iq" type="search" aria-label="Search ingredients" placeholder="English or Dutch" value="${esc(ui.iq)}"></label>
-      <div class="seg" role="group" aria-label="Which ingredients"><button data-do="shelf" data-k="used" aria-pressed="${ui.shelf === 'used'}">In our recipes</button><button data-do="shelf" data-k="all" aria-pressed="${ui.shelf === 'all'}">Whole list</button></div><div id="items"></div></main>${tabs('pantry')}</div>`,
+    pantry: () => `<div>${bar('Ingredients', '<button class="link" data-do="addnew">Add new</button>')}<main class="page wide"><label class="search">${icon('search')}<input id="iq" type="search" aria-label="Search ingredients" placeholder="English or Dutch" value="${esc(ui.iq)}"></label>
+      <div class="seg three" role="group" aria-label="Which ingredients"><button data-do="shelf" data-k="home" aria-pressed="${ui.shelf === 'home'}">At home</button><button data-do="shelf" data-k="used" aria-pressed="${ui.shelf === 'used'}">In recipes</button><button data-do="shelf" data-k="all" aria-pressed="${ui.shelf === 'all'}">Whole list</button></div><div id="items"></div></main>${tabs('pantry')}</div>`,
 
     item: ({ k }) => {
       const u = usage().by.get(k), m = (u && u.item) || P.all().find(x => x.en.toLowerCase() === k) || { en: '', nl: '', group: 'Other' }, rs = (u ? u.ids : []).map(id => db.recipes.find(r => r.id === id)).filter(Boolean);
@@ -156,6 +182,18 @@
       return bar(m.en || 'New ingredient') + `<main class="page wide"><form data-form="item" data-k="${esc(k)}">${m.en ? '' : '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
         ${m.en ? `<details class="more"><summary>This is the same as another ingredient<span class="chev">${icon('down')}</span></summary><label>Merge into<select name="same"><option value="">Do not merge</option>${others.map(o => `<option>${esc(o)}</option>`).join('')}</select></label></details>` : ''}<button class="btn second">Save ingredient</button></form>
         ${m.en ? `<div class="row"><h2>${rs.length ? 'Used in ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
+    },
+
+    stockitem: ({ id, name }) => {
+      const s = (db.stock || []).find(x => x.id === id) || { en: name || '', nl: name ? T.toDutch(name) : '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '' };
+      if (id && !s.id) return bar('Ingredient') + '<main class="page"><p>This item was removed.</p></main>';
+      const all = P.all().map(x => x.en).sort((a, b) => a.localeCompare(b)), show = v => v ? (P.exact(v) || { en: v }).en : '', ks = s.id ? [itemKey(s.counts), itemKey(s.swap)] : [], rs = [...new Set(ks.flatMap(k => (usage().by.get(k) || { ids: [] }).ids))].map(i => db.recipes.find(r => r.id === i));
+      return bar(s.en || 'New at home') + `<main class="page wide"><form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#2F6B35"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
+        <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" required></label><div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>
+        <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+        <label>In recipes this is<input name="counts" list="master" maxlength="120" value="${esc(show(s.counts))}" placeholder="Same as the name"></label><label>Can also replace<input name="swap" list="master" maxlength="120" value="${esc(show(s.swap))}" placeholder="Nothing"></label><datalist id="master">${all.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+        <label>Note<textarea name="note" rows="2" maxlength="500">${esc(s.note)}</textarea></label><button class="btn">Save</button>${s.id ? '<button type="button" class="btn plain" data-do="stockdrop">Remove from the list</button>' : ''}</form>
+        ${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
     },
 
     import: () => {
@@ -175,7 +213,7 @@
         ${r.category || r.cuisine || r.tags.length ? `<div class="tags">${[['cat', r.category], ['cuisine', r.cuisine], ...r.tags.map(t => ['tag', t])].filter(x => x[1]).map(([k, v]) => `<button data-do="jump" data-k="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''}
         <div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
         <div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>${portions(r)}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
-        ${r.ingredients.length ? ingList(r, factor(r)) : safeUrl(r.source_url) ? `<p>Only the link was saved so far.</p>${S.demo ? '' : '<button class="btn" data-do="fill">Get the recipe from the website</button>'}` : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
+        ${homeBox(r)}${r.ingredients.length ? ingList(r, factor(r), stocked()) : safeUrl(r.source_url) ? `<p>Only the link was saved so far.</p>${S.demo ? '' : '<button class="btn" data-do="fill">Get the recipe from the website</button>'}` : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
         <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}` : ''}${r.steps.length ? `<h2>Method</h2><ol class="method">${r.steps.map(x => `<li><span>${esc(x.text)}${shot(x)}</span></li>`).join('')}</ol>` : ''}
         ${r.notes ? `<h2>Notes</h2><p class="notes">${linked(r.notes)}</p>` : ''}
         <h2>What we think</h2><section class="rate">${db.members.map(m => { const v0 = (db.ratings.find(x => x.recipe_id === id && x.user_id === m.user_id) || {}).stars || 0; const mine = m.user_id === S.me;
@@ -234,7 +272,7 @@
         <div class="dock"><button class="btn" id="save">${q && ui.at < q - 1 ? 'Save and check next' : 'Save recipe'}</button></div></form></main>`;
     },
 
-    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Backup</h2><p class="muted">Saves all recipes, ratings and Dutch names in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
+    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Backup</h2><p class="muted">Saves all recipes, ratings, Dutch names and what is at home in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
   };
 
   const UNITS = ['', 'g', 'kg', 'ml', 'cl', 'dl', 'l', 'tsp', 'tbsp', 'cup', 'pinch', 'handful', 'slice', 'can', 'jar', 'pack', 'bunch', 'oz', 'lb', 'mg'];
@@ -248,26 +286,37 @@
 
   function render(move) { root.dataset.move = move || ''; root.innerHTML = views[top().v](top()); if (top().v === 'home') { $('#sort').value = ui.sort; list(); } if (top().v === 'edit') checkNames(); if (top().v === 'pantry') items(); }
 
-  function card(r) { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}${!s && !r.minutes && r.category ? `<span>${esc(r.category)}</span>` : ''}</span></span></button>`; }
+  function card(r) { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${stocked() && (ui.sort === 'home' || ui.f.miss) && sayMiss(r) ? `<span class="miss">${sayMiss(r)}</span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}${!s && !r.minutes && r.category ? `<span>${esc(r.category)}</span>` : ''}</span></span></button>`; }
   const nameOf = k => { const u = usage().by.get(k); return u ? u.item.en : k; };
   function list() {
-    const q = T.norm(ui.q), n = active(ui.f), title = r => T.norm(r.title).includes(q) ? 0 : 1;
-    const rs = found().sort((a, b) => (q ? title(a) - title(b) : 0) || (ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : ui.sort === 'new' ? String(b.created_at || '').localeCompare(String(a.created_at || '')) : 0) || a.title.localeCompare(b.title));
+    const q = T.norm(ui.q), n = active(ui.f), title = r => T.norm(r.title).includes(q) ? 0 : 1, gap = r => usage().of.get(r.id).size ? lacks(r).length : 1e6;
+    const rs = found().sort((a, b) => (q ? title(a) - title(b) : 0) || (ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'home' ? gap(a) - gap(b) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : ui.sort === 'new' ? String(b.created_at || '').localeCompare(String(a.created_at || '')) : 0) || a.title.localeCompare(b.title));
     $('#count').textContent = rs.length + (rs.length === 1 ? ' recipe' : ' recipes');
     $('#fn').hidden = !n; $('#fn').textContent = n; $('.sift').setAttribute('aria-label', n ? 'Filters, ' + n + ' active' : 'Filters');
     const cs = count(r => r.category);
     $('#cats').innerHTML = cs.size > 1 ? ['', ...CATS.filter(c => cs.has(c)), ...[...cs.keys()].filter(c => !CATS.includes(c))].map(c => `<button data-do="cat" data-v="${esc(c)}" aria-pressed="${ui.f.cat === c}">${esc(c || 'Everything')}</button>`).join('') : '';
-    const f = ui.f, ps = [f.cuisine && ['cuisine', f.cuisine], f.tag && ['tag', f.tag], f.max && ['max', 'Up to ' + time(f.max)], f.min && ['min', f.min + ' stars or more'], f.extra && ['extra', EXTRA[f.extra][0]], ...f.has.map(k => ['has', 'With ' + nameOf(k).toLowerCase(), k]), ...f.not.map(k => ['not', 'No ' + nameOf(k).toLowerCase(), k])].filter(Boolean);
+    const f = ui.f, ps = [f.cuisine && ['cuisine', f.cuisine], f.tag && ['tag', f.tag], f.max && ['max', 'Up to ' + time(f.max)], f.min && ['min', f.min + ' stars or more'], f.extra && ['extra', EXTRA[f.extra][0]], f.miss && ['miss', MISS[f.miss][0]], ...f.has.map(k => ['has', 'With ' + nameOf(k).toLowerCase(), k]), ...f.not.map(k => ['not', 'No ' + nameOf(k).toLowerCase(), k])].filter(Boolean);
     $('#pills').innerHTML = ps.map(([k, l, v]) => `<button data-do="unpill" data-k="${k}" data-v="${esc(v || '')}" aria-label="Remove filter: ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('') + (ps.length > 1 ? '<button class="link" data-do="nofilter">Clear all</button>' : '');
     $('#list').innerHTML = rs.map(card).join('')
       || `<div class="empty"><span class="pic">${Art.look({ title: 'empty stew' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or fewer filters.' : 'Tap Add to bring in the first one.'}</p>${n || ui.q ? '<button class="btn second" data-do="nofilter">Clear search and filters</button>' : ''}</div>`;
   }
   function items() {
+    if (ui.shelf === 'home') return shelfItems();
     const by = usage().by, q = T.norm(ui.iq), all = new Map();
     if (ui.shelf === 'all') for (const m of P.all()) all.set(m.en.toLowerCase(), m);
     for (const [k, u] of by) all.set(k, u.item);
     const xs = [...all].filter(([, m]) => !q || q.split(' ').every(w => hits(T.norm(m.en + ' ' + m.nl + ' ' + (m.names || []).join(' ')), w)));
     $('#items').innerHTML = P.GROUPS.map(g => { const in_ = xs.filter(([, m]) => m.group === g).sort((a, b) => a[1].en.localeCompare(b[1].en)); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(([k, m]) => { const n = by.has(k) ? by.get(k).ids.length : 0; return `<button data-do="item" data-k="${esc(k)}"><span><b>${esc(m.en)}</b><small lang="nl">${esc(m.nl || 'Dutch name missing')}</small></span><span class="n">${n ? n + (n === 1 ? ' recipe' : ' recipes') : ''}</span></button>`; }).join('')}</div></section>` : ''; }).join('') || '<p>Nothing found. Use Add new to put it on the list.</p>';
+  }
+
+  function shelfItems() {
+    const q = T.norm(ui.iq), box = $('#items');
+    if (!db.stock) { box.innerHTML = '<p>The database needs the update from Claude first (the SQL file in the chat). Your recipes keep working.</p>'; return; }
+    if (!db.stock.length) { box.innerHTML = '<p>Nothing here yet. Use Add new, or open a recipe and tap what you have.</p>'; return; }
+    const n = k => db.stock.filter(s => s.status === k).length; if (ui.state && !n(ui.state)) ui.state = '';
+    const xs = db.stock.filter(s => (!ui.state || s.status === ui.state) && (!q || q.split(' ').every(w => hits(T.norm([s.en, s.nl, s.brand].join(' ')), w))));
+    box.innerHTML = `<div class="tags states" role="group" aria-label="Status">${['', 'low', 'out', 'check'].filter(k => !k || n(k)).map(k => `<button data-do="state" data-k="${k}" aria-pressed="${ui.state === k}">${k ? STATUS[k] : 'All'}<small>${k ? n(k) : db.stock.length}</small></button>`).join('')}</div>` +
+      (P.GROUPS.map(g => { const in_ = xs.filter(s => (P.GROUPS.includes(s.grp) ? s.grp : 'Other') === g).sort((a, b) => a.en.localeCompare(b.en)); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(stockRow).join('')}</div></section>` : ''; }).join('') || '<p>Nothing found. Use Add new to put it on the list.</p>');
   }
 
   // ---------- the filter sheet ----------
@@ -282,7 +331,7 @@
       const y = $('.body', d) ? $('.body', d).scrollTop : 0, n = found(f).length;
       d.innerHTML = `<header><h2>Filters</h2><button type="button" class="link" data-clear>Clear all</button><button type="button" class="icon" data-close aria-label="Close">${icon('close')}</button></header><div class="body">
         <section><h3>Ingredients</h3><div class="pills">${chosen()}</div><div class="two"><label>Must have<input list="ings" data-ing="has" placeholder="Chicken" autocomplete="off"></label><label>Without<input list="ings" data-ing="not" placeholder="Nuts" autocomplete="off"></label></div><datalist id="ings">${names.flatMap(([, m]) => m.nl && m.nl !== m.en ? [m.en, m.nl] : [m.en]).map(x => `<option value="${esc(x)}">`).join('')}</datalist></section>
-        ${sec('Category', opts('cat', tally(r => r.category)))}${sec('Time', opts('max', [15, 30, 45, 60, 120].map(m => [m, 'Up to ' + time(m)])))}${sec('Cuisine', opts('cuisine', tally(r => r.cuisine, 1)))}${sec('Rating', opts('min', [[3, '3 or more'], [4, '4 or more'], [5, '5 stars']]))}${sec('Tags', opts('tag', tally(r => r.tags)))}${sec('More', opts('extra', Object.entries(EXTRA).map(([k, x]) => [k, x[0], db.recipes.filter(x[1]).length])))}</div>
+        ${stocked() ? sec('What we can cook', opts('miss', Object.entries(MISS).map(([k, x]) => [k, x[0], db.recipes.filter(r => passes(r, { ...noFilter(), miss: k })).length]))) : ''}${sec('Category', opts('cat', tally(r => r.category)))}${sec('Time', opts('max', [15, 30, 45, 60, 120].map(m => [m, 'Up to ' + time(m)])))}${sec('Cuisine', opts('cuisine', tally(r => r.cuisine, 1)))}${sec('Rating', opts('min', [[3, '3 or more'], [4, '4 or more'], [5, '5 stars']]))}${sec('Tags', opts('tag', tally(r => r.tags)))}${sec('More', opts('extra', Object.entries(EXTRA).map(([k, x]) => [k, x[0], db.recipes.filter(x[1]).length])))}</div>
         <footer><button type="button" class="btn" data-show>${n ? 'Show ' + n + (n === 1 ? ' recipe' : ' recipes') : 'No recipes match'}</button></footer>`;
       $('.body', d).scrollTop = y;
     };
@@ -371,6 +420,7 @@
     const x = e.target;
     if (x.dataset.f === 'nl') { const en = field(x.closest('.ir'), 'en'); if (!en.value) { en.value = T.toEnglish(x.value); checkNames(); retitle(x.closest('.ir')); } }
     if (x.id === 'pack' && x.files[0]) { openPack(x.files[0]).catch(fail); return; }
+    if (x.dataset.stat) { const s = db.stock.find(y => y.id === x.dataset.stat), was = s.status, now = x.value; s.status = now; shelf_ = null; items(); S.stockSave({ id: s.id, status: now }).then(() => toast(s.en + ': ' + STATUS[now])).catch(e => { s.status = was; shelf_ = null; if (top().v === 'pantry') items(); fail(e); }); return; }
     if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
     if (x.dataset.pack) { ui.pack.picked[x.checked ? 'add' : 'delete'](+x.dataset.pack); again(); return; }
     if (x.id === 'sort') { ui.sort = x.value; list(); }
@@ -446,7 +496,7 @@
   }
 
   async function backup() {
-    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names }, null, 1);
+    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [] }, null, 1);
     const file = new File([data], 'recipes-backup.json', { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -455,8 +505,12 @@
   // ---------- taps ----------
   const acts = {
     home: () => leave().then(ok => { if (ok) home(); }),
-    pantry: () => { if (top().v !== 'pantry') go('pantry'); }, item: b => go('item', { k: b.dataset.k }), newitem: () => go('item', { k: '' }),
-    shelf: b => { ui.shelf = b.dataset.k; $$('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); items(); },
+    pantry: () => { if (top().v !== 'pantry') go('pantry'); }, item: b => go('item', { k: b.dataset.k }),
+    addnew: () => ui.shelf === 'home' ? (db.stock ? go('stockitem', { id: '', name: (P.exact(ui.iq) || { en: '' }).en }) : toast('The database needs the update from Claude first.', true)) : go('item', { k: '' }), stockitem: b => go('stockitem', { id: b.dataset.id }),
+    state: b => { ui.state = b.dataset.k; items(); },
+    stockdrop: async () => { const s = db.stock.find(x => x.id === top().id); if (!(await ask('Remove from the list?', s.en + ' will no longer be on the home list.', 'Remove', 'Keep it'))) return; await S.stockDrop(s.id); await reload(); toast('Removed ' + s.en); return back(); },
+    gotit: async b => { const k = b.dataset.k, m = usage().by.get(k).item, old = db.stock.find(s => itemKey(s.counts) === k); await S.stockSave(old ? { id: old.id, status: 'in' } : { en: m.en, nl: m.nl || '', grp: P.GROUPS.includes(m.group) ? m.group : 'Other', status: 'in', counts: k }); await reload(); again(); toast(m.en + (old ? ' is in stock again' : ' is now on the home list')); const n = $('.need button'); if (n) n.focus({ preventScroll: true }); },
+    shelf: b => { ui.shelf = b.dataset.k; $$('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); items(); scrollTo(0, 0); },
     filters, cat: b => { ui.f.cat = b.dataset.v; const x = $('#cats').scrollLeft; list(); $('#cats').scrollLeft = x; },
     unpill: b => { const { k, v } = b.dataset; if (k === 'has' || k === 'not') ui.f[k] = ui.f[k].filter(x => x !== v); else ui.f[k] = k === 'max' || k === 'min' ? 0 : ''; list(); },
     nofilter: () => { ui.f = noFilter(); ui.q = ''; $('#q').value = ''; list(); },
@@ -534,6 +588,12 @@
     },
     paste: async () => { const r = T.recipe($('#pasted').value); const d = { ...blank(), ...r, source: r.source_url ? 'web' : 'text' }; d.steps = r.steps.map(s => ({ text: s.text })); delete d.lang; delete d.image; if (!r.ingredients.length) d.warn = 'No ingredients were found. Check the notes and method below.'; openDraft(d); dirty = true; },
     recipe: saveDraft,
+    stock: async f => {
+      const v = k => f.elements[k].value.trim(), en = v('en'); if (!en) { toast('Fill in the name.', true); return; }
+      const x = { en, nl: v('nl') || T.toDutch(en), brand: v('brand'), grp: v('grp'), status: f.elements.status.value, note: v('note'), counts: itemKey(v('counts') || en), swap: itemKey(v('swap')) };
+      const m = P.exact(x.counts); if (m && x.grp === 'Other') x.grp = m.group;
+      if (f.dataset.id) x.id = f.dataset.id; await S.stockSave(x); await reload(); ui.shelf = 'home'; toast('Saved ' + en); return back();
+    },
     item: async f => {
       const k = f.dataset.k, en = k || T.norm(f.elements.en.value), nl = f.elements.nl.value.trim(), same = f.elements.same ? f.elements.same.value.toLowerCase() : '';
       if (!en || !nl) { toast('Fill in both names.', true); return; }
@@ -553,5 +613,5 @@
     } catch (e) { fail(e); root.innerHTML = door('<h1>Could not load</h1><p>Check your connection and try again.</p><button class="btn" id="retry">Try again</button>'); $('#retry').onclick = () => location.reload(); }
   })();
   // Fetch changes made on the other phone when the app comes back into view.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && ['home', 'recipe'].includes(top().v)) reload().then(() => { if (['home', 'recipe'].includes(top().v) && document.activeElement !== $('#q')) again(); }).catch(console.error); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && ['home', 'recipe', 'pantry'].includes(top().v)) reload().then(() => { if (['home', 'recipe', 'pantry'].includes(top().v) && !['q', 'iq'].includes((document.activeElement || {}).id)) again(); }).catch(console.error); });
 })();
