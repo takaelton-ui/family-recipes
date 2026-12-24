@@ -8,7 +8,7 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `groceries.js` works out the grocery list from the planned recipes and what is at home
 - `web.js` reads recipe websites (ingredients, steps, step photos, YouTube video)
 - `supabase/functions/fetch-page` fetches a website for a signed-in member
-- `art.js` draws a dish for recipes without a photo
+- `icons.js` holds the icons (Phosphor, MIT) and shows one for recipes without a photo
 - `app.js` and `style.css` hold the screens
 - `supabase/003_stock.sql` adds the list of what is at home, with a status per product
 - `supabase/006_usuals.sql` keeps what is bought often

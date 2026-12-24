@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const T = window.RecipeText, S = window.Store, ON = window.OneNote, Art = window.DishArt, Web = window.RecipeWeb, P = window.Pantry;
+  const T = window.RecipeText, S = window.Store, ON = window.OneNote, Web = window.RecipeWeb, P = window.Pantry;
   const CATS = ['Breakfast', 'Main', 'Side', 'Soup', 'Salad', 'Sauce', 'Bread', 'Snack', 'Dessert', 'Drink', 'Ideas'];
   const noFilter = () => ({ cat: '', cuisine: '', tag: '', max: 0, min: 0, extra: '', miss: '', has: [], not: [] });
   const root = document.getElementById('app'), toastBox = document.getElementById('toast');
@@ -21,12 +21,7 @@
   const STAR = 'M10 1l2.7 5.800 6.300.8-4.600 4.300 1.200 6.200L10 15l-5.600 3.100 1.200-6.200L1 7.600l6.300-.8z';
   const star = on => `<svg aria-hidden="true" class="${on ? 'f' : ''}" viewBox="-1 -1 22 22"><path d="${STAR}"/></svg>`;
   const tiny = `<svg class="st" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20"><path d="${STAR}"/></svg>`;
-  const ICON = {
-    back: 'M20 12H4M11 5l-7 7 7 7', edit: 'M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.500 16.500L21 21', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
-    book: 'M4 5c3-1.500 6-1 8 1 2-2 5-2.500 8-1v14c-3-1.500-6-1-8 1-2-2-5-2.500-8-1zM12 6v14', person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c1-5 4-7 8-7s7 2 8 7', check: 'M5 12.500l4.500 4.500L19 7', down: 'M6 9l6 6 6-6',
-    close: 'M6 6l12 12M18 6L6 18', filter: 'M4 7h16M7 12h10M10 17h4', cart: 'M3 4h3l2.500 11h9.500L21 7H7M9 19.500h.010M17 19.500h.010', dots: 'M5 12h.010M12 12h.010M19 12h.010', share: 'M12 15V3M7.500 7L12 3l4.500 4M5 12v8h14v-8', jar: 'M7 3h10v4H7zM6 7h12v14H6zM6 12h12v5H6', box: 'M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2', play: 'M7 4.500v15l12-7.500z', note: 'M6 3h13v18H6zM3 7h5M3 12h5M3 17h5M11 8h5M11 12h5', paste: 'M8 4h8v4H8zM8 6H5v15h14V6h-3M9 13h6M9 17h4', globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3.500 6 3.500 9S15 18 12 21M12 3c-3 3-3.500 6-3.500 9S9 18 12 21', video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3', photo: 'M3 8h4l2-3h6l2 3h4v11H3zM12 10a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7'
-  };
-  const icon = k => `<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg>`;
+  const icon = k => window.Icons.ui(k);
   // One letter, or two when both names start the same, such as El and Ed.
   const initials = m => { const a = [...m.name], same = db.members.some(o => o !== m && [...o.name][0].toUpperCase() === a[0].toUpperCase()); return a[0].toUpperCase() + (same && a[1] ? a[1].toLowerCase() : ''); };
   const face = m => `<span class="av" style="--c:${esc(m.color)}" aria-hidden="true">${esc(initials(m))}</span>`;
@@ -45,7 +40,7 @@
     });
   }
 
-  const picture = r => r.photo_path && db.photos[r.photo_path] ? `<img alt="" loading="lazy" src="${esc(db.photos[r.photo_path])}">` : Art.look(r).svg;
+  const picture = r => r.photo_path && db.photos[r.photo_path] ? `<img alt="" loading="lazy" src="${esc(db.photos[r.photo_path])}">` : window.Icons.dish(r).svg;
 
   // ---------- which recipes use which master ingredient ----------
   let uses = null;
@@ -148,14 +143,13 @@
 
   const bar = (title, extra) => `<header class="bar"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><h1>${esc(title)}</h1>${extra || ''}</header>`;
   const tabs = on => { const t = (k, i, l) => `<button data-do="${k}" ${on === k ? 'aria-current="page"' : ''}>${icon(i)}${l}</button>`; return `<nav class="tabs" aria-label="Main"><div>${t('home', 'book', 'Recipes')}${t('pantry', 'jar', 'Ingredients')}<button class="fab" data-do="add">${icon('plus')}Add</button>${t('groceries', 'cart', 'Groceries')}${t('settings', 'person', 'You')}</div></nav>`; };
-  const cover = { title: 'Lemon roast chicken', ingredients: [] };
-  const door = inner => `<main class="login"><div class="hero" style="--dish:${Art.look(cover).bg}">${Art.look(cover).svg}</div><div class="sheet"><div class="wrap">${inner}</div></div></main>`;
+  const door = inner => `<main class="login"><div class="wrap">${inner}</div></main>`;
   const ingList = (r, k, home) => `<ul class="ing">${r.ingredients.map((i, n) => i.head ? `<li class="head">${esc(i.head)}</li>` : `<li><button data-do="tick" data-n="${n}" aria-pressed="${!!(ui.ticks[r.id] && ui.ticks[r.id].has(n))}"><span class="tick">${icon('check')}</span><span><b>${esc(i.en || i.nl)}</b>${i.note ? ' <em>' + esc(i.note) + '</em>' : ''}${i.en && i.nl ? `<small lang="nl">${esc(i.nl)}</small>` : ''}${home ? lineNote(i) : ''}</span><span class="amt">${esc([T.scale(i.amount, k, i.unit), i.unit].filter(Boolean).join(' '))}</span></button></li>`).join('')}</ul>`;
   // YouTube only loads after a tap, so nothing is sent to it before that.
   function videoBox(r) {
     const v = Web.youtube(r.video_url); if (!v) return '';
     if (S.demo) return `<a class="btn second" href="https://www.youtube.com/watch?v=${v.id}${v.start ? '&t=' + v.start : ''}" target="_blank" rel="noopener noreferrer">${icon('video')}Watch on YouTube</a>`;
-    return `<div class="video" style="--dish:${Art.look(r).bg}">${Art.look(r).svg}<button data-do="play" data-v="${v.id}" data-t="${v.start}"><span>${icon('play')}</span>Play video</button></div>`;
+    return `<div class="video" style="--dish:${window.Icons.dish(r).bg}">${window.Icons.dish(r).svg}<button data-do="play" data-v="${v.id}" data-t="${v.start}"><span>${icon('play')}</span>Play video</button></div>`;
   }
   const shot = s => s.photo && db.photos[s.photo] ? `<img alt="Photo of this step" loading="lazy" src="${esc(db.photos[s.photo])}">` : '';
   const factor = r => (ui.serves[r.id] || r.servings || 1) / (r.servings || 1);
@@ -182,12 +176,12 @@
 
   // ---------- screens ----------
   const views = {
-    login: () => door('<h1>Our recipes</h1><form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button></form>'),
+    login: () => door('<h1>Our Recipes</h1><form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button></form>'),
     stranger: () => door('<h1>No access yet</h1><p>You are signed in, but this account is not in the family list.</p><button class="btn second" data-do="signout">Sign out</button>'),
 
-    home: () => `<div><div class="shelf"><div class="wrap"><h1>Our recipes</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}
+    home: () => `<div><div class="shelf"><div class="wrap"><p class="folio"><span>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span></p><h1>Our Recipes</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}
       <div class="find"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Dish, ingredient, tag…" value="${esc(ui.q)}"></label><button class="icon sift" data-do="filters" aria-label="Filters">${icon('filter')}<i id="fn" hidden></i></button></div></div></div>
-      <main class="wrap"><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
+      <main class="wrap"><div id="lead"></div><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
       <div id="cats" class="cats" role="group" aria-label="Category"></div><div id="pills" class="pills"></div>
       <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort"><option value="name">name</option><option value="rating">rating</option><option value="time">time</option><option value="new">newest</option>${stocked() ? '<option value="home">what we have</option>' : ''}</select></label></div>
       <div id="list" class="list"></div></main>${tabs('home')}</div>`,
@@ -231,7 +225,7 @@
       const s = (db.stock || []).find(x => x.id === id) || { en: name || '', nl: name ? T.toDutch(name) : '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '' };
       if (id && !s.id) return bar('Ingredient') + '<main class="page"><p>This item was removed.</p></main>';
       const all = P.all().map(x => x.en).sort((a, b) => a.localeCompare(b)), show = v => v ? (P.exact(v) || { en: v }).en : '', ks = s.id ? [itemKey(s.counts), itemKey(s.swap)] : [], rs = [...new Set(ks.flatMap(k => (usage().by.get(k) || { ids: [] }).ids))].map(i => db.recipes.find(r => r.id === i));
-      return bar(s.en || 'New at home') + `<main class="page wide"><form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#2F6B35"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
+      return bar(s.en || 'New at home') + `<main class="page wide"><form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
         <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" required></label><div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>
         <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <label>In recipes this is<input name="counts" list="master" maxlength="120" value="${esc(show(s.counts))}" placeholder="Same as the name"></label><label>Can also replace<input name="swap" list="master" maxlength="120" value="${esc(show(s.swap))}" placeholder="Nothing"></label><datalist id="master">${all.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
@@ -242,7 +236,7 @@
     import: () => {
       const k = ui.pack, n = k ? k.picked.size : 0;
       return bar('Import a recipe file') + `<main class="page">${!k ? `<p>Choose the recipe file that Claude made from your OneNote export.</p><label class="btn file">${icon('box')}Choose the file<input type="file" id="pack" accept=".json,application/json"></label>` : `
-        <fieldset><legend>Whose recipes are these?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#2F6B35']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="packowner" value="${esc(v)}" ${k.owner === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
+        <fieldset><legend>Whose recipes are these?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#111111']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="packowner" value="${esc(v)}" ${k.owner === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
         <div><div class="row"><b>${n} of ${k.recipes.length} selected</b><button class="link" data-do="packall">${n ? 'Select none' : 'Select all new'}</button></div><div class="picks">${k.recipes.map((r, i) => `<label><input type="checkbox" data-pack="${i}" ${k.picked.has(i) ? 'checked' : ''}><span>${esc(r.title)}<small>${esc([r.category, r.ingredients.length ? r.ingredients.filter(x => !x.head).length + ' ingredients' : r.video_url ? 'video only' : 'link only'].filter(Boolean).join(', '))}</small></span>${k.have.has(r.onenote_id) ? '<small>Already added</small>' : ''}</label>`).join('')}</div></div>
         <div class="dock"><button class="btn" data-do="unpack" ${n ? '' : 'disabled'}>${n ? 'Import ' + n + (n === 1 ? ' recipe' : ' recipes') : 'Select a recipe'}</button></div>`}</main>`;
     },
@@ -251,7 +245,7 @@
       const r = db.recipes.find(x => x.id === id); if (!r) return bar('Recipe') + '<main class="page"><p>This recipe was removed.</p></main>';
       const s = score(id);
       const from = { onenote: 'From OneNote', web: 'From a website', photo: 'From a photo', file: 'From a file' }[r.source];
-      return `<main><div class="hero" style="--dish:${Art.look(r).bg}">${picture(r)}<div class="over"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><button class="icon" data-do="edit" aria-label="Edit recipe">${icon('edit')}</button></div></div>
+      return `<main><div class="hero" style="--dish:${window.Icons.dish(r).bg}">${picture(r)}<div class="over"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><button class="icon" data-do="edit" aria-label="Edit recipe">${icon('edit')}</button></div></div>
         <div class="sheet"><div class="wrap"><h1>${esc(r.title)}</h1><p class="who">${faces(r)}${r.owner_id ? esc(ownerName(r)) + "'s recipe" : 'Our recipe'}</p>
         ${r.category || r.cuisine || r.tags.length ? `<div class="tags">${[['cat', r.category], ['cuisine', r.cuisine], ...r.tags.map(t => ['tag', t])].filter(x => x[1]).map(([k, v]) => `<button data-do="jump" data-k="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''}
         <div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
@@ -279,8 +273,8 @@
       : `<main class="page"><form data-form="web"><label>Link to the recipe<input id="link" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" required></label><p class="muted">Step photos and a YouTube video come along when the website provides them.</p><button class="btn">Get the recipe</button><p id="busy" role="status" class="muted"></p></form></main>`),
 
     add: () => {
-      const o = (act, k, t, d, c) => `<button class="opt" data-do="${act}" style="--c:${c}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
-      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once', '#FFCB47')}${o('web', 'globe', 'From a website', 'With step photos and video, if the site has them', '#A5C08A')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message', '#8FC3E3')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe', '#FFAD80')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once', '#E9D3A6')}
+      const o = (act, k, t, d) => `<button class="opt" data-do="${act}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
+      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a website', 'With step photos and video, if the site has them')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}
         <p class="muted">Reading a recipe from a photo or file comes in the next version.</p></main>`;
     },
 
@@ -301,7 +295,7 @@
       return bar(d.id ? 'Edit recipe' : q ? `Check ${ui.at + 1} of ${q}` : 'New recipe', q ? '<button type="button" class="link" data-do="skip">Skip page</button>' : '') + `<main class="page editing"><form data-form="recipe" id="form" novalidate>
         ${d.warn ? `<p class="warn">${esc(d.warn)}</p>` : ''}
         <label>Name<input name="title" value="${esc(d.title)}" maxlength="200" required></label>
-        <fieldset><legend>Whose recipe is it?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#2F6B35']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="owner" value="${esc(v)}" ${(d.owner_id || '') === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
+        <fieldset><legend>Whose recipe is it?</legend><div class="own">${[...db.members.map(m => [m.user_id, m.name, m.color]), ['', 'Both', '#111111']].map(([v, l, c]) => `<label style="--c:${esc(c)}"><input type="radio" name="owner" value="${esc(v)}" ${(d.owner_id || '') === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></fieldset>
         <div class="two"><label>Category<select name="category"><option value="">None</option>${[...new Set([...CATS, d.category].filter(Boolean))].map(c => `<option ${c === d.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label><label>Cuisine<input name="cuisine" maxlength="40" list="cuisines" value="${esc(d.cuisine)}"></label></div><datalist id="cuisines">${[...count(r => r.cuisine).keys()].sort().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
         <label>Tags, separated by commas<input name="tags" value="${esc((d.tags || []).join(', '))}" placeholder="Vegetarian, Oven" autocapitalize="words"></label>
         <div class="two"><label>Serves<input name="servings" type="number" inputmode="numeric" min="1" max="99" value="${esc(d.servings || '')}"></label><label>Minutes<input name="minutes" type="number" inputmode="numeric" min="1" max="6000" value="${esc(d.minutes || '')}"></label></div>
@@ -331,6 +325,22 @@
 
   function card(r) { const s = score(r.id); return `<button class="rc" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}${faces(r)}</span><span><b>${esc(r.title)}</b><span class="facts">${s ? `<span>${tiny}<strong>${s.toFixed(1)}</strong></span>` : ''}${stocked() && (ui.sort === 'home' || ui.f.miss) && sayMiss(r) ? `<span class="miss">${sayMiss(r)}</span>` : ''}${r.minutes ? `<span>${time(r.minutes)}</span>` : ''}${!s && !r.minutes && r.category ? `<span>${esc(r.category)}</span>` : ''}</span></span></button>`; }
   const nameOf = k => { const u = usage().by.get(k); return u ? u.item.en : k; };
+  // The cover story: another recipe with a good photo every day.
+  function lead(show) {
+    const box = $('#lead'), day = Math.floor(Date.now() / 864e5), xs = show ? db.recipes.filter(r => db.photos[r.photo_path]) : [];
+    if (!xs.length) { box.innerHTML = ''; return; }
+    if (box.firstChild) return;
+    let k = 0;
+    const next = () => {
+      if (k >= Math.min(xs.length, 12) || !box.isConnected) return;
+      const r = xs[(day * 7 + k++ * 13) % xs.length], im = new Image();
+      im.onerror = next;
+      im.onload = () => { if (im.naturalWidth < 460 || im.naturalHeight < 300) return next(); if (!box.isConnected || box.firstChild || ui.q || active(ui.f) || ui.f.cat || ui.owner !== 'all') return;
+        box.innerHTML = `<button class="lead" data-do="open" data-id="${esc(r.id)}"><span class="shotbox"></span><span class="said"><b>${esc(r.title)}</b><span>${esc([r.cuisine, r.category, r.minutes ? time(r.minutes) : ''].filter(Boolean).join(', '))}</span></span></button>`; im.alt = ''; $('.shotbox', box).append(im); };
+      im.src = db.photos[r.photo_path];
+    };
+    next();
+  }
   function list() {
     const q = T.norm(ui.q), n = active(ui.f), title = r => T.norm(r.title).includes(q) ? 0 : 1, gap = r => usage().of.get(r.id).size ? lacks(r).length : 1e6;
     const rs = found().sort((a, b) => (q ? title(a) - title(b) : 0) || (ui.sort === 'rating' ? score(b.id) - score(a.id) : ui.sort === 'home' ? gap(a) - gap(b) : ui.sort === 'time' ? (a.minutes || 1e6) - (b.minutes || 1e6) : ui.sort === 'new' ? String(b.created_at || '').localeCompare(String(a.created_at || '')) : 0) || a.title.localeCompare(b.title));
@@ -340,8 +350,9 @@
     $('#cats').innerHTML = cs.size > 1 ? ['', ...CATS.filter(c => cs.has(c)), ...[...cs.keys()].filter(c => !CATS.includes(c))].map(c => `<button data-do="cat" data-v="${esc(c)}" aria-pressed="${ui.f.cat === c}">${esc(c || 'Everything')}</button>`).join('') : '';
     const f = ui.f, ps = [f.cuisine && ['cuisine', f.cuisine], f.tag && ['tag', f.tag], f.max && ['max', 'Up to ' + time(f.max)], f.min && ['min', f.min + ' stars or more'], f.extra && ['extra', EXTRA[f.extra][0]], f.miss && ['miss', MISS[f.miss][0]], ...f.has.map(k => ['has', 'With ' + nameOf(k).toLowerCase(), k]), ...f.not.map(k => ['not', 'No ' + nameOf(k).toLowerCase(), k])].filter(Boolean);
     $('#pills').innerHTML = ps.map(([k, l, v]) => `<button data-do="unpill" data-k="${k}" data-v="${esc(v || '')}" aria-label="Remove filter: ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('') + (ps.length > 1 ? '<button class="link" data-do="nofilter">Clear all</button>' : '');
+    lead(!q && !n && !ui.f.cat && ui.owner === 'all');
     $('#list').innerHTML = rs.map(card).join('')
-      || `<div class="empty"><span class="pic">${Art.look({ title: 'empty stew' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or fewer filters.' : 'Tap Add to bring in the first one.'}</p>${n || ui.q ? '<button class="btn second" data-do="nofilter">Clear search and filters</button>' : ''}</div>`;
+      || `<div class="empty"><span class="pic">${window.Icons.dish({ title: '' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or fewer filters.' : 'Tap Add to bring in the first one.'}</p>${n || ui.q ? '<button class="btn second" data-do="nofilter">Clear search and filters</button>' : ''}</div>`;
   }
   function items() {
     if (ui.shelf === 'home') return shelfItems();

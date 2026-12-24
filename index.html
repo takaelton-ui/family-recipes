@@ -3,22 +3,23 @@
 <head>
 <meta charset="utf-8">
 <title>Our recipes</title>
-<meta name="claude:search" content="A family recipe app for phones. Search and filter illustrated recipe cards by category, cuisine, time, rating, tags or ingredients, browse a master ingredient list in English and Dutch, scale servings and cook step by step with timers. Butter yellow and tomato red; also called a digital cookbook or recipe keeper.">
+<meta name="claude:search" content="A family recipe app for phones. Search and filter recipe photo cards by category, cuisine, time, rating, tags or ingredients, browse a master ingredient list in English and Dutch, scale servings and cook step by step with timers. A fashion-magazine look in black, white and burgundy; also called a digital cookbook or recipe keeper.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#FFCB47" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#4A3410" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#100D0E" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-title" content="Recipes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@700&family=Instrument+Sans:wght@400;600;700&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..700;1,6..96,400..700&family=Instrument+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app"><div class="shelf"><div class="wrap"><h1>Our recipes</h1><p role="status">Loading…</p></div></div><div class="wrap list wait" style="padding-top:24px" aria-hidden="true"><div class="rc"><span class="pic"></span><i></i></div><div class="rc"><span class="pic"></span><i></i></div><div class="rc"><span class="pic"></span><i></i></div><div class="rc"><span class="pic"></span><i></i></div></div></div>
+<div id="app"><div class="shelf"><div class="wrap"><h1>Our Recipes</h1><p role="status">Loading…</p></div></div><div class="wrap list wait" style="padding-top:24px" aria-hidden="true"><div class="rc"><span class="pic"></span><i></i></div><div class="rc"><span class="pic"></span><i></i></div><div class="rc"><span class="pic"></span><i></i></div><div class="rc"><span class="pic"></span><i></i></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="timer" role="timer" hidden><span></span><button class="icon" aria-label="Stop timer"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <script src="config.js"></script>
@@ -27,7 +28,7 @@
 <script src="ingredients.js"></script>
 <script src="parse.js"></script>
 <script src="web.js"></script>
-<script src="art.js"></script>
+<script src="icons.js"></script>
 <script src="groceries.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
