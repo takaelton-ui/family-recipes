@@ -34,3 +34,10 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - Book details, covers, summaries and authors come from Open Library and Wikipedia, straight from the browser.
 
 `apps.js` is the "Our apps" page that every family app shows. Add an app to the list there and it appears everywhere.
+
+## Who sees which app
+
+- `supabase/010_family_access.sql` keeps, per person, which apps they may use. The database enforces it for Our Recipes and Our Library. The person marked `admin` in `public.members` decides, in Our apps > Who sees which app (`people/`).
+- The label printer has no sign-in, so unticking it only takes it out of the menu. Pages in Claude are shared in Claude itself.
+- Private links are added to `public.family_apps` in the SQL Editor, never in this public folder.
+- New migrations: use `private.can_use('app id')` in policies. `private.is_member()` means "may use Our Recipes".

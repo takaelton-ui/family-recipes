@@ -65,9 +65,9 @@ grant select, insert, update on public.library_authors to authenticated;
 drop policy if exists "members read authors" on public.library_authors;
 drop policy if exists "members add authors" on public.library_authors;
 drop policy if exists "members change authors" on public.library_authors;
-create policy "members read authors" on public.library_authors for select to authenticated using ((select private.is_member()));
-create policy "members add authors" on public.library_authors for insert to authenticated with check ((select private.is_member()));
-create policy "members change authors" on public.library_authors for update to authenticated using ((select private.is_member())) with check ((select private.is_member()));
+create policy "members read authors" on public.library_authors for select to authenticated using ((select private.can_use('library')));
+create policy "members add authors" on public.library_authors for insert to authenticated with check ((select private.can_use('library')));
+create policy "members change authors" on public.library_authors for update to authenticated using ((select private.can_use('library'))) with check ((select private.can_use('library')));
 
 alter table public.library_shelves enable row level security;
 alter table public.library_items enable row level security;
@@ -78,20 +78,20 @@ grant select, insert, update on public.library_shelves, public.library_items, pu
 drop policy if exists "members read shelves" on public.library_shelves;
 drop policy if exists "members add shelves" on public.library_shelves;
 drop policy if exists "members change shelves" on public.library_shelves;
-create policy "members read shelves" on public.library_shelves for select to authenticated using ((select private.is_member()));
-create policy "members add shelves" on public.library_shelves for insert to authenticated with check ((select private.is_member()));
-create policy "members change shelves" on public.library_shelves for update to authenticated using ((select private.is_member())) with check ((select private.is_member()));
+create policy "members read shelves" on public.library_shelves for select to authenticated using ((select private.can_use('library')));
+create policy "members add shelves" on public.library_shelves for insert to authenticated with check ((select private.can_use('library')));
+create policy "members change shelves" on public.library_shelves for update to authenticated using ((select private.can_use('library'))) with check ((select private.can_use('library')));
 
 drop policy if exists "members read items" on public.library_items;
 drop policy if exists "members add items" on public.library_items;
 drop policy if exists "members change items" on public.library_items;
-create policy "members read items" on public.library_items for select to authenticated using ((select private.is_member()));
-create policy "members add items" on public.library_items for insert to authenticated with check ((select private.is_member()));
-create policy "members change items" on public.library_items for update to authenticated using ((select private.is_member())) with check ((select private.is_member()));
+create policy "members read items" on public.library_items for select to authenticated using ((select private.can_use('library')));
+create policy "members add items" on public.library_items for insert to authenticated with check ((select private.can_use('library')));
+create policy "members change items" on public.library_items for update to authenticated using ((select private.can_use('library'))) with check ((select private.can_use('library')));
 
 drop policy if exists "members read marks" on public.library_marks;
 drop policy if exists "add own mark" on public.library_marks;
 drop policy if exists "change own mark" on public.library_marks;
-create policy "members read marks" on public.library_marks for select to authenticated using ((select private.is_member()));
-create policy "add own mark" on public.library_marks for insert to authenticated with check (user_id = (select auth.uid()) and (select private.is_member()));
-create policy "change own mark" on public.library_marks for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()) and (select private.is_member()));
+create policy "members read marks" on public.library_marks for select to authenticated using ((select private.can_use('library')));
+create policy "add own mark" on public.library_marks for insert to authenticated with check (user_id = (select auth.uid()) and (select private.can_use('library')));
+create policy "change own mark" on public.library_marks for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()) and (select private.can_use('library')));

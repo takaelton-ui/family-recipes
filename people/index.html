@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Who sees which app</title><meta name="robots" content="noindex"><link rel="icon" href="../icon-192.png">
+<style>
+:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;background:light-dark(#fff,#110D0E);color:light-dark(#171112,#F4EEEC);font:400 17px/1.45 "Instrument Sans",system-ui,-apple-system,sans-serif}
+header{position:sticky;top:0;z-index:1;background:inherit;display:flex;align-items:center;gap:4px;padding:calc(8px + env(safe-area-inset-top)) 16px 8px 8px}
+h1,h2{margin:0;font-family:"Bodoni Moda",Didot,"Bodoni 72",Georgia,serif;font-weight:500}h1{font-size:22px}h2{font-size:26px}
+main{max-width:640px;margin:auto;padding:12px 20px calc(48px + env(safe-area-inset-bottom));display:grid;gap:32px}p{margin:0}.soft{opacity:.72;font-size:15px}
+.back{width:44px;height:44px;display:grid;place-items:center;border:0;background:none;color:inherit;cursor:pointer}
+section{border-top:1px solid color-mix(in srgb,currentColor 22%,transparent);padding-top:16px;display:grid;gap:6px}
+label.t{display:flex;align-items:center;gap:14px;min-height:52px;cursor:pointer}label.t span{flex:1}input[type=checkbox]{width:26px;height:26px;accent-color:#6B1428;margin:0;flex:none}
+form{display:grid;gap:14px}.f{display:grid;gap:4px;font-size:15px}.f input{font:inherit;font-size:17px;padding:11px 12px;border:1px solid;border-radius:0;background:none;color:inherit;width:100%}
+.btn{min-height:50px;border:0;background:#6B1428;color:#fff;font:600 17px "Instrument Sans",system-ui,sans-serif;padding:0 20px;cursor:pointer}.btn:disabled,input:disabled{opacity:.5}
+:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+</style></head><body><header><button class="back" id="back" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><h1>Who sees which app</h1></header><main id="app"><p>Loading…</p></main>
+<script src="../config.js"></script><script src="../vendor/supabase.js"></script><script src="../apps.js?v=37c787bd"></script><script src="people.js?v=026c4ae5"></script></body></html>

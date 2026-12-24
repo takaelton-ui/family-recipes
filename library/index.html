@@ -53,7 +53,7 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:15px}label.f>*{font-weigh
 .spine b{font:600 14.500px/1.15 var(--sf);flex:0 1 auto;max-width:34px;overflow:hidden;text-align:left}.spine i{flex:0 0 auto;max-height:36%;font:500 13px/1.1 "Instrument Sans",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
 .spine:hover{transform:translateY(-6px)}.spine.out{background:none;color:var(--soft);outline:1.5px dashed var(--edge);outline-offset:-2px}
 .li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;padding:10px 0;border-bottom:1px solid var(--line)}.li b{display:block;font:500 18px/1.2 var(--head);overflow-wrap:anywhere}.li .soft{display:block;line-height:1.35}
-.mini img,.cover img{width:100%;height:100%;object-fit:cover;display:block}.cover{position:relative}.cover img{position:absolute;inset:0}.given{display:flex;align-items:center;gap:10px}.given .stars svg{width:18px;height:18px;fill:currentColor}
+.mini img,.cover img{width:100%;height:100%;object-fit:cover;display:block}.li .mini:has(img){background:none}.mini img{object-fit:contain}.cover{position:relative}.cover img{position:absolute;inset:0}.given{display:flex;align-items:center;gap:10px}.given .stars svg{width:18px;height:18px;fill:currentColor}
 .mini{width:44px;height:62px;overflow:hidden;background:linear-gradient(90deg,#0004,#0000 14%),var(--c)}
 .empty{display:grid;gap:16px;justify-items:center;text-align:center;max-width:460px;margin:auto;padding-top:20px}.empty .case{width:300px;margin:0;justify-content:center}.empty .btn{max-width:320px}
 .tabs{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:4}.tabs div{max-width:560px;height:68px;margin:auto;display:grid;grid-template-columns:1fr 1fr 1fr auto;align-items:center;padding-right:10px}
@@ -63,6 +63,8 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:15px}label.f>*{font-weigh
 .cover.lid{aspect-ratio:1;align-self:end}.kindrow{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px;align-items:center}
 .apps{display:grid;gap:12px}.app{display:grid;gap:4px;align-content:end;min-height:112px;padding:16px 18px;background:var(--c);color:#fff;text-decoration:none;font-weight:400}.app[style*=f26a1b]{color:#1b1718}.app b{font:500 26px/1.1 var(--head)}
  
+.cover.real{aspect-ratio:auto;padding:0;background:none;min-height:70px;display:block}.cover.real b,.cover.real i{display:none}.cover.real img{position:static;height:auto}
+.crop{position:relative;touch-action:none;user-select:none;-webkit-user-select:none}.crop img{display:block;width:100%}.crop svg{position:absolute;inset:0;width:100%;height:100%;stroke:none}.crop polygon{fill:#fff2;stroke:#fff;stroke-width:3px;vector-effect:non-scaling-stroke}.dot{position:absolute;width:52px;height:52px;margin:-26px;border-radius:50%;background:radial-gradient(circle,#fff 0 5px,#0000 6px 17px,#fff 18px 21px,#0000 22px);filter:drop-shadow(0 0 2px #000);touch-action:none}
 .wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:16px 12px;align-items:end}.face{display:block;text-align:left}.face .cover{box-shadow:0 4px 10px #0003;padding:12px 8px 10px 14px}.face .cover b{font-size:15px}
 .shotrow{display:grid;gap:6px}
 .shots{grid-template-columns:44px minmax(0,1fr);align-items:start}.shot{display:flex;align-items:center;gap:8px;cursor:pointer}.shot:focus-within{outline:3px solid var(--link)}
@@ -84,11 +86,11 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <body>
 <div id="app"><div class="top"><div class="wrap"><h1>Our Library</h1><p role="status">Opening the library…</p></div></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="../config.js?v=919c7639"></script>
-<script src="../vendor/supabase.js?v=919c7639"></script>
-<script src="../apps.js?v=919c7639"></script>
-<script src="store.js?v=919c7639"></script>
-<script src="app.js?v=919c7639"></script>
-<script>addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true)</script>
+<script src="../config.js?v=d6e044c4"></script>
+<script src="../vendor/supabase.js?v=d6e044c4"></script>
+<script src="../apps.js?v=37c787bd"></script>
+<script src="store.js?v=cbafe5e8"></script>
+<script src="app.js?v=cbafe5e8"></script>
+<script>addEventListener('error',e=>{if(e.target.tagName==='IMG'){const c=e.target.closest('.real');if(c)c.classList.remove('real');e.target.remove()}},true)</script>
 </body>
 </html>

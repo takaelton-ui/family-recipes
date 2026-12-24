@@ -210,7 +210,7 @@
   // ---------- screens ----------
   const views = {
     login: () => door('<h1>' + window.Logo.tall + '</h1><form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button></form>'),
-    stranger: () => door('<h1>No access yet</h1><p>You are signed in, but this account is not in the family list.</p><button class="btn second" data-do="signout">Sign out</button>'),
+    stranger: () => door('<h1>No access yet</h1><p>You are signed in, but this account may not use Our Recipes. The person who manages the family can change that.</p><button class="btn" data-do="apps">Our apps</button><button class="btn second" data-do="signout">Sign out</button>'),
 
     home: () => `<div><div class="shelf"><div class="wrap"><p class="folio"><span>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>${window.FamilyApps ? `<button class="apps" data-do="apps" aria-label="Our apps">${window.FamilyApps.icon}</button>` : ''}<button data-do="settings" aria-label="You and settings">${member(S.me) ? face(member(S.me)) : icon('person')}</button></p><h1>${window.Logo.side}</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}
       <div class="find"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Dish, ingredient, tag…" value="${esc(ui.q)}"></label><button class="icon sift" data-do="filters" aria-label="Filters">${icon('filter')}<i id="fn" hidden></i></button></div></div></div>

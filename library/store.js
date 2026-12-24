@@ -18,28 +18,53 @@ window.LibraryStore = (function () {
     const want = [...new Set(covers.filter(c => c.startsWith('photo:')).map(c => c.slice(6)))].filter(p => !(late[p] > Date.now()));
     for (let i = 0; i < want.length; i += 200) { const { data } = await sb.storage.from('photos').createSignedUrls(want.slice(i, i + 200), 86400); for (const x of data || []) if (x.signedUrl) { links['photo:' + x.path] = x.signedUrl; late[x.path] = Date.now() + 80000000; } }
   }
-  async function shrink(file, max, box) { // box: top, left, bottom, right in thousandths
+  async function picture(file) {
     const url = URL.createObjectURL(file);
-    try {
-      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That photo could not be opened.')); i.src = url; });
-      const W = img.naturalWidth / 1000, H = img.naturalHeight / 1000, [t, l, b, r] = box || [0, 0, 1000, 1000], w = (r - l) * W, h = (b - t) * H, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
-      c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(img, l * W, t * H, w, h, 0, 0, c.width, c.height);
-      return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('That photo could not be saved.')), 'image/jpeg', 0.82));
-    } finally { URL.revokeObjectURL(url); }
+    try { return await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That photo could not be opened.')); i.src = url; }); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
-  async function ask(body) {
+  function sheet(img, max) { const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height); return c; }
+  // Straightens the cover: the four corners in the photo become the corners of the picture. Colours are left as they are.
+  function flatten(src, corners, max = 1500) {
+    const p = corners.map(([x, y]) => [x * src.width, y * src.height]), far = (a, b) => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]);
+    let W = Math.max(far(0, 1), far(3, 2)), H = Math.max(far(0, 3), far(1, 2)); const k = Math.min(1, max / Math.max(W, H)); W = Math.max(40, Math.round(W * k)); H = Math.max(40, Math.round(H * k));
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = p, dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3, den = dx1 * dy2 - dx2 * dy1;
+    const g = (sx * dy2 - dx2 * sy) / den, h = (dx1 * sy - sx * dy1) / den, a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    const w = src.width, S = src.getContext('2d').getImageData(0, 0, w, src.height).data, out = document.createElement('canvas'); out.width = W; out.height = H;
+    const ctx = out.getContext('2d'), I = ctx.createImageData(W, H), D = I.data, mx = w - 1.001, my = src.height - 1.001;
+    for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
+      const u = (x + 0.5) / W, v = (y + 0.5) / H, q = g * u + h * v + 1, X = Math.min(mx, Math.max(0, (a * u + b * v + x0) / q)), Y = Math.min(my, Math.max(0, (d * u + e * v + y0) / q)), i = X | 0, j = Y | 0, fx = X - i, fy = Y - j, n = (j * w + i) * 4, m = n + w * 4;
+      for (let c = 0; c < 3; c++) D[o + c] = (S[n + c] * (1 - fx) + S[n + 4 + c] * fx) * (1 - fy) + (S[m + c] * (1 - fx) + S[m + 4 + c] * fx) * fy;
+      D[o + 3] = 255;
+    }
+    ctx.putImageData(I, 0, 0); return out;
+  }
+  const good = c => { // four corners in order, around a reasonable part of the photo
+    if (!Array.isArray(c) || c.length !== 4 || c.some(([x, y]) => !(x >= 0 && x <= 1 && y >= 0 && y <= 1))) return false;
+    const area = c.reduce((n, [x, y], i) => n + x * c[(i + 1) % 4][1] - c[(i + 1) % 4][0] * y, 0) / 2, turns = c.map(([x, y], i) => { const [a, b] = c[(i + 1) % 4], [d, e] = c[(i + 2) % 4]; return (a - x) * (e - b) - (b - y) * (d - a) > 0; });
+    return area > 0.08 && turns.every(Boolean);
+  };
+  async function findCorners(canvas) {
+    const small = document.createElement('canvas'), k = Math.min(1, 1400 / Math.max(canvas.width, canvas.height)); small.width = Math.round(canvas.width * k); small.height = Math.round(canvas.height * k); small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+    try {
+      const { data: d } = await Promise.race([sb.functions.invoke('library', { body: { edges: small.toDataURL('image/jpeg', 0.85).split(',')[1] } }), new Promise(ok => setTimeout(ok, 30000, {}))]); if (!d) return null;
+      const n = d.corners || (d.box && [d.box[0], d.box[1], d.box[0], d.box[3], d.box[2], d.box[3], d.box[2], d.box[1]]); if (!n || n.length !== 8) return null;
+      const c = [0, 2, 4, 6].map(i => [n[i + 1] / 1000, n[i] / 1000]); return good(c) ? c : null;
+    } catch { return null; }
+  }
+  async function ask(body, whole) {
     const { data, error } = await sb.functions.invoke('library', { body });
     if (error) { const s = error.context && error.context.status; throw new Error(s === 404 || (!s && navigator.onLine) ? 'The photo reader is not set up yet. Add the "library" function in Supabase.' : s === 401 || s === 403 ? 'Please sign in again.' : 'Reading did not work. Check your connection and try again.'); }
     if (data.error) throw new Error(data.error);
-    return data.items || [];
+    if (whole) return data;
+    return (data.items || []).map(x => ({ ...x, full: !!data.full }));
   }
   const s = {
     me: null, older: false,
-    session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; return !!session; },
+    session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
     signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
-    signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; },
+    signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
     load: async () => {
-      const members = await all('members', ['sort', 'user_id']);
+      const who = await sb.rpc('library_people'), members = who.error ? /library_people/.test(who.error.message) ? await all('members', ['sort', 'user_id']) : ok(who) : who.data;
       if (!members.some(m => m.user_id === s.me)) return { people: [], shelves: [], books: [], authors: {} };
       const [shelves, items, marks, authors] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; })]);
       s.older = !authors; // the database update for summaries and authors has not been run yet
@@ -54,16 +79,14 @@ window.LibraryStore = (function () {
     shelf: async x => { ok(await sb.from('library_shelves').upsert({ id: x.id, name: x.name, sort: x.sort || 0, removed_at: null })); },
     hideShelf: async id => { ok(await sb.from('library_shelves').update({ removed_at: new Date().toISOString() }).eq('id', id)); },
     coverLink: c => c.startsWith('photo:') ? links[c] || '' : c,
-    // Your photo becomes the cover. Google AI finds the edges, so the table around the book is cut off; without it the whole photo is used.
-    addCover: async file => {
-      let pic = await shrink(file, 1600);
-      try {
-        const data = await new Promise(done => { const f = new FileReader(); f.onload = () => done(f.result.split(',')[1]); f.readAsDataURL(pic); });
-        const { data: d } = await Promise.race([sb.functions.invoke('library', { body: { edges: data } }), new Promise(ok => setTimeout(ok, 25000, {}))]), b = d && d.box; // no answer in time: keep the whole photo
-        if (b && b.every(n => n >= 0 && n <= 1000) && b[2] - b[0] > 250 && b[3] - b[1] > 200) pic = await shrink(pic, 1000, b); else pic = await shrink(pic, 1000);
-      } catch { pic = await shrink(pic, 1000); }
-      const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, pic, { contentType: 'image/jpeg', cacheControl: '31536000' })); await sign(['photo:' + p]); return 'photo:' + p;
+    // Your photo becomes the cover, straightened and without the table around it. Resolves with the corners too, so you can correct them.
+    addCover: async (file, corners) => {
+      const src = sheet(await picture(file), 2600), c = corners || await findCorners(src), pic = c ? flatten(src, c) : sheet(await picture(file), 1500);
+      const blob = await new Promise((ok, no) => pic.toBlob(b => b ? ok(b) : no(new Error('That photo could not be saved.')), 'image/jpeg', 0.92));
+      const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, blob, { contentType: 'image/jpeg', cacheControl: '31536000' })); await sign(['photo:' + p]);
+      return { cover: 'photo:' + p, corners: c };
     },
+    good, online: x => ask({ online: x }, true),
     author: async (name, a) => { if (s.older) return; ok(await sb.from('library_authors').upsert({ name, about: a.about || '', about_from: a.from || '', about_url: a.url || '' })); },
     readPhoto: images => ask({ images }), readList: (text, kind) => ask({ text, kind }), readGame: game => ask({ game })
   };
@@ -109,6 +132,33 @@ window.BookSearch = (function () {
       if (!o && !more.length) throw new Error(OFF);
       return more.find(x => x.cover) || more[0] || null;
     },
+    // Everything about the edition you have: { publisher, year, pages, isbn, language, cover, summary }, only what was found.
+    // sure is false when the exact edition could not be told apart.
+    async details(b, web) {
+      const out = { sure: true }, put = x => { for (const k of ['publisher', 'year', 'pages', 'isbn', 'language', 'cover', 'summary', 'summaryFrom', 'series']) if (x[k] && !out[k]) out[k] = x[k]; }, has = k => b[k] || out[k];
+      const year = v => (/\b(1[5-9]|20)\d\d\b/.exec(v || '') || [''])[0], edition = e => ({ publisher: [...(e.publishers || [])].sort((x, y) => y.length - x.length)[0] || '', year: year(e.publish_date), pages: e.number_of_pages || 0, isbn: (e.isbn_13 || [])[0] || (e.isbn_10 || [])[0] || '', language: lang(((e.languages || [])[0] || { key: '' }).key.slice(-3)), cover: (e.covers || [])[0] > 0 ? `https://covers.openlibrary.org/b/id/${e.covers[0]}-L.jpg` : '', summary: tidy(e.description), summaryFrom: e.description ? 'Open Library' : '' });
+      let work = '', seen = false;
+      if (b.isbn) { const e = await get(`https://openlibrary.org/isbn/${b.isbn}.json`); if (e) seen = true; if (e && e.title) { put({ ...edition(e), isbn: '' }); work = ((e.works || [])[0] || {}).key || ''; } }
+      if (!work) {
+        const main = b.title.split(':')[0], who = (b.authors || '').split(',')[0].replace(/\(.*?\)/g, '').trim();
+        const o = await get(`https://openlibrary.org/search.json?limit=10&fields=${F}&title=${encodeURIComponent(main)}${who ? '&author=' + encodeURIComponent(who.split(' ').pop()) : ''}`); if (o) seen = true;
+        const hits = ((o && o.docs) || []).map(open).filter(x => same(x, b.title, b.authors)), hit = hits.find(x => plain(x.title.split(':')[0]) === plain(main) && x.cover) || hits.find(x => x.cover) || hits[0];
+        if (hit) { work = hit.work; if (!b.isbn) {
+          const E = await get('https://openlibrary.org' + work + '/editions.json?limit=200'), pub = plain(b.publisher).split(' ')[0], fits = ((E && E.entries) || []).map(edition).filter(e => (!pub || plain(e.publisher).includes(pub)) && (!b.language || !e.language || e.language === b.language) && (!b.year || !e.year || e.year === b.year));
+          const codes = new Set(fits.map(e => e.isbn).filter(Boolean)); if (pub && codes.size === 1) for (const e of fits) put({ ...e, cover: '' });
+        } put({ cover: hit.cover }); }
+      }
+      if (work) { const w = await get('https://openlibrary.org' + work + '.json'); if (w && w.description) put({ summary: tidy(w.description), summaryFrom: 'Open Library' }); }
+      const lacks = () => ['publisher', 'year', 'pages', 'isbn'].filter(k => !has(k));
+      if (web && (lacks().length || !out.summary)) {
+        let r = {}; try { r = await web({ title: b.title, authors: b.authors, isbn: b.isbn || out.isbn || '', publisher: b.publisher || out.publisher || '', language: b.language, notes: b.notes, kind: b.kind, need: lacks().length ? 'yes' : '' }); seen = true; } catch (e) { out.why = e.message; }
+        if (r.why) out.why = r.why;
+        const known = b.isbn || out.isbn, v = (r.volumes || []).map(google).find(x => same(x, b.title, b.authors)); if (v) put(known ? v : { summary: v.summary, summaryFrom: v.summaryFrom, cover: v.cover });
+        if (r.details && lacks().length) { const d = r.details; if (!known) out.sure = false; put({ publisher: String(d.publisher || '').slice(0, 200), year: year(String(d.year || '')), pages: Math.max(0, Math.min(9999, parseInt(d.pages) || 0)), isbn: String(d.isbn || '').replace(/[^0-9X]/g, ''), language: String(d.language || '').slice(0, 40), series: String(d.series || '').slice(0, 200) }); }
+      }
+      if (!seen) throw new Error(OFF);
+      return out;
+    },
     // Many people share a name, so a page only counts when it is tied to one of this person's books.
     // null: could not be checked now. An empty answer: nothing certain was found.
     async author(name, titles) {
@@ -123,7 +173,7 @@ window.BookSearch = (function () {
       const w = await get(`https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=extracts|info&inprop=url&explaintext=1&titles=${encodeURIComponent(name)}`);
       if (!o || !w) return null;
       const p = ((w.query || {}).pages || [])[0] || {}, text = p.extract || '', all = ' ' + plain(text) + ' ';
-      if (mains.some(t => plain(t).length > 5 && all.includes(' ' + plain(t) + ' '))) return { about: text.split(/\n+==/)[0].trim().slice(0, 1200), from: 'Wikipedia', url: p.fullurl || '' };
+      if (mains.some(t => plain(t).length > 5 && all.includes(' ' + plain(t) + ' '))) return { about: text.split(/\n+==/)[0].trim().slice(0, 3900), from: 'Wikipedia', url: p.fullurl || '' };
       return { about: '', from: '', url: '' };
     }
   };

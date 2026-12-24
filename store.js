@@ -88,9 +88,9 @@
     const maybe = (table, order) => all(table, order).catch(e => { if (/update from Claude/.test(e.message)) return null; throw e; }); // null: the table is not there yet
     const s = {
       demo: false, me: null,
-      session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; return !!session; },
+      session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
       signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
-      signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; },
+      signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
       password: async password => { ok(await sb.auth.updateUser({ password })); },
       load: async () => {
         const [members, recipes, ratings, names, lists] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), s.loadLists()]);
