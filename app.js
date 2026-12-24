@@ -286,10 +286,10 @@
 
     links: () => {
       const L = ui.links, xs = linkOnly(), n = xs.length;
-      const say = { ok: 'Completed', blocked: 'Website blocks it', dead: 'Link is dead', none: 'No recipe on the page', live: 'Link works', busy: 'Busy…' };
+      const say = { ok: 'Completed', blocked: 'Website blocks it', dead: 'Link is dead', down: 'Website did not answer, try again later', none: 'No recipe on the page', live: 'Link works', busy: 'Busy…' };
       const line = x => `<li><button class="pl" data-do="open" data-id="${esc(x.id)}"><b>${esc(x.title)}</b><small class="${x.state === 'dead' ? 'st-need' : ''}">${say[x.state] || 'Waiting'}</small></button><a class="link" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Open link</a></li>`;
       return bar('Recipes with only a link') + `<main class="page">${S.demo ? '<p>This works in the real app.</p>' : !L ? n ? `<p>${n} ${n === 1 ? 'recipe has' : 'recipes have'} only a link${linkIdeas().length ? ', and ' + linkIdeas().length + ' idea pages hold links' : ''}. The app visits each page, saves the ingredients and the steps, and checks which links still work.</p><button class="btn" data-do="links-go">Complete them all</button>` : '<p>Every recipe has its ingredients or steps.</p>' + (linkIdeas().length ? '<button class="btn second" data-do="links-go">Check the links on the idea pages</button>' : '')
-        : `<div class="going"><b role="status">${L.done < L.rows.length ? `Checked ${L.done} of ${L.rows.length}` : `Done: ${L.rows.filter(x => x.state === 'ok').length} completed`}</b><i><span style="width:${Math.round(100 * L.done / L.rows.length)}%"></span></i></div>${L.done < L.rows.length ? '<p class="muted">Keep this screen open.</p>' : L.rows.some(x => /blocked|none/.test(x.state)) ? '<p>For the ones that did not work: open the link, copy the recipe text, then open the recipe here, tap the pencil and add it. A screenshot through From a photo or PDF works too.</p>' : ''}<ul class="linklist">${L.rows.map(line).join('')}</ul>`}</main>`;
+        : `<div class="going"><b role="status">${L.done < L.rows.length ? `Checked ${L.done} of ${L.rows.length}` : `Done: ${L.rows.filter(x => x.state === 'ok').length} completed`}</b><i><span style="width:${Math.round(100 * L.done / L.rows.length)}%"></span></i></div>${L.done < L.rows.length ? '<p class="muted">Keep this screen open.</p>' : L.rows.some(x => /blocked|none/.test(x.state)) ? '<p>For the ones that did not work: open the link, copy the recipe text, then open the recipe here, tap the pencil and add it. A screenshot through From a photo or PDF works too.</p>' : ''}${L.done >= L.rows.length && L.rows.some(x => x.state === 'dead') ? `<button class="btn" data-do="links-drop">Remove ${L.rows.filter(x => x.state === 'dead').length} dead ${L.rows.filter(x => x.state === 'dead').length === 1 ? 'link' : 'links'}</button><p class="muted">A recipe that has nothing but a dead link goes from the list. Open a link first if you want to be sure.</p>` : ''}<ul class="linklist">${L.rows.map(line).join('')}</ul>`}</main>`;
     },
 
     paste: () => bar('Paste text') + `<main class="page"><form data-form="paste"><label>The whole recipe<textarea id="pasted" rows="14" required placeholder="Pancakes&#10;Serves 4&#10;&#10;Ingredients&#10;200 g flour&#10;2 eggs&#10;&#10;Method&#10;Mix and bake."></textarea></label><p class="muted">You check the result before it is saved.</p><button class="btn">Read the recipe</button></form></main>`,
@@ -674,7 +674,7 @@
     play: b => { const f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + b.dataset.v + '?autoplay=1&playsinline=1&rel=0' + (+b.dataset.t ? '&start=' + b.dataset.t : ''); f.title = 'Recipe video'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; b.parentNode.replaceChildren(f); },
     unlead: b => { try { localStorage.setItem('notlead', JSON.stringify([...notLead(), b.dataset.id].slice(-300))); } catch (e) { /* private browsing: only for now */ } $('#lead').innerHTML = ''; lead(true); },
     look: b => { ui.look = b.dataset.k; kept('look', ui.look); $$('.looks button').forEach(x => x.setAttribute('aria-pressed', x === b)); list(); },
-    links: () => go('links'), 'links-go': () => linksGo(), web: () => go('web'), scan: () => go('scan'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
+    links: () => go('links'), 'links-go': () => linksGo(), 'links-drop': () => linksDrop(), web: () => go('web'), scan: () => go('scan'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
     timer: b => startTimer(+b.dataset.m),
     back: () => { if (top().v === 'edit' && ui.queue.length) return leave().then(ok => { if (ok) { ui.queue = []; stack.pop(); render(); scrollTo(0, 0); } }); return back(); },
     settings: () => { if (top().v !== 'settings') go('settings'); }, add: () => go('add'), paste: () => go('paste'), open: b => go('recipe', { id: b.dataset.id }),
@@ -746,12 +746,25 @@
             for (const k of ['file', 'preview', 'warn']) delete d[k];
             await S.save({ ...d, steps }, d.id); x.state = 'ok';
           }
-        } catch (e) { console.error(x.url, e); x.state = /\((404|410)\)|could not be reached/i.test(e.message) ? 'dead' : /did not allow|\(\d{3}\)/i.test(e.message) ? 'blocked' : 'none'; if (x.idea && x.state === 'none') x.state = 'live'; }
+        } catch (e) { console.error(x.url, e); x.state = /\((404|410)\)/.test(e.message) ? 'dead' : /could not be reached|\(5\d\d\)|load failed|failed to fetch/i.test(e.message) ? 'down' : /did not allow|\(\d{3}\)/i.test(e.message) ? 'blocked' : 'none'; if (x.idea && x.state === 'none') x.state = 'live'; }
         L.done++; show();
       }
     };
     await Promise.all([one(), one()]);
-    const order = ['ok', 'blocked', 'none', 'dead', 'live']; rows.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)); await reload(); show();
+    const order = ['dead', 'ok', 'blocked', 'none', 'down', 'live']; rows.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)); await reload(); show();
+  }
+  // Takes dead links out. A recipe goes only when nothing else is left in it: no video, photo or text.
+  async function linksDrop() {
+    const L = ui.links, dead = L.rows.filter(x => x.state === 'dead'); let gone = 0, cut = 0;
+    for (const id of new Set(dead.map(x => x.id))) {
+      const r = db.recipes.find(x => x.id === id); if (!r) continue;
+      const bad = dead.filter(x => x.id === id).map(x => x.url), hit = u => bad.includes(u) || bad.includes(safeUrl(u));
+      const notes = (r.notes || '').split('\n').filter(l => !(l.match(/https?:\/\/[^\s<>"]+/g) || []).some(hit)).join('\n').trim(), source_url = hit(r.source_url) ? '' : r.source_url;
+      const left = r.ingredients.length || r.steps.length || r.video_url || r.photo_path || source_url || notes.replace(/Only a link was saved in OneNote\.?/gi, '').trim();
+      if (left) { await S.save({ ...r, notes, source_url }, r.id); cut++; } else { await S.remove(r.id); drop(photosOf(r)); gone++; }
+    }
+    L.rows = L.rows.filter(x => x.state !== 'dead'); L.done = L.rows.length; await reload(); render();
+    toast([gone && 'Removed ' + gone + (gone === 1 ? ' recipe' : ' recipes'), cut && 'took the dead link out of ' + cut + (cut === 1 ? ' recipe that has' : ' recipes that have') + ' more in it'].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()));
   }
   // ---------- Google AI reads a recipe ----------
   const say = t => { const b = $('#busy'); if (b) b.textContent = t; };
