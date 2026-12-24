@@ -159,3 +159,5 @@ label.search,.sort label,label.file{flex-direction:row}label.search{padding:0 18
 .ing+.btn{margin-top:18px}
 @media (max-width:374px){.tabs button{font-size:12px}.plans>div{flex-wrap:wrap}.pl{flex-basis:100%}}
 a.btn.second{text-decoration:none;color:var(--ink)}.gr .icon .i{stroke-width:3.4}.groc .grp{margin-bottom:0}
+.gr.ah>button:first-child{grid-template-columns:minmax(0,1fr)!important}.gr.ah .step{flex:none}.gr.ah .step button{width:42px;min-height:44px;padding:0;border:0;display:grid;place-items:center}.gr.ah .step span{min-width:36px}.gr.ah .link{flex:none;width:auto;border:0;padding:0 4px;display:block}.step button:disabled{opacity:.35}.groc .muted{margin-bottom:4px}a.btn{text-decoration:none}.how{padding-left:22px;display:grid;gap:4px}dialog .err:empty{display:none}dialog .err{color:var(--bad)}
+.gr.ah{gap:10px}.grp .gr.ah .step button{display:grid;place-items:center;flex:none;width:42px;grid-template-columns:auto}.grp .gr.ah .step span{flex:none;width:40px;min-width:0;text-align:center;padding:0}

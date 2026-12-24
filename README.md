@@ -11,12 +11,13 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `art.js` draws a dish for recipes without a photo
 - `app.js` and `style.css` hold the screens
 - `supabase/003_stock.sql` adds the list of what is at home, with a status per product
+- `supabase/005_albert_heijn.sql` remembers which Albert Heijn product you buy for an ingredient
 - `supabase/004_groceries.sql` adds the planned recipes and the grocery list
 - `supabase/001_recipes.sql` creates the tables, the access rules and private photo storage
 
 ## Setup
 
-1. Run `supabase/001_recipes.sql`, `002_organize.sql`, `003_stock.sql` and `004_groceries.sql`, in that order, in a new Supabase project.
+1. Run `supabase/001_recipes.sql`, `002_organize.sql`, `003_stock.sql`, `004_groceries.sql` and `005_albert_heijn.sql`, in that order, in a new Supabase project.
    Deploy the `fetch-page` function with JWT verification on.
 2. In Supabase, turn off new sign-ups and add one user per person (Authentication > Users).
 3. Add each user to `public.members` with a name and colour. Only listed people can see anything.

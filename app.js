@@ -7,8 +7,8 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
 
-  const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], photos: {} };
-  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
+  const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], ah: [], photos: {} };
+  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', qty: {}, sent: '', iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
   let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
 
   // ---------- helpers ----------
@@ -87,6 +87,9 @@
   const groceries = () => window.Groceries.build({ plan: db.plan || [], recipes: db.recipes, stock: db.stock || [], rows: db.groceries || [], stockFor: k => atHome().get(k), keyOf: itemKey, P, T });
   const planBtn = r => { if (!r.ingredients.some(i => !i.head)) return ''; const p = planned(r.id); return `<button class="btn second" data-do="plan">${icon(p ? 'check' : 'cart')}${p ? 'On the grocery list' : 'Add to the grocery list'}</button>`; };
   const grocRow = o => `<div class="gr${o.done ? ' done' : ''}"><button data-do="got" data-k="${esc(o.key)}" aria-pressed="${!!o.done}"><span class="tick">${icon('check')}</span><span><b>${esc(o.en || o.nl)}</b>${o.nl && o.nl !== o.en ? `<small lang="nl">${esc(o.nl)}</small>` : ''}${o.why.length ? `<small class="why">${esc(o.why.join(', '))}</small>` : ''}</span><span class="amt">${esc(o.amt.en)}</span></button><button class="icon" data-do="gmore" data-k="${esc(o.key)}" aria-label="More for ${esc(o.en || o.nl)}">${icon('dots')}</button></div>`;
+  const ahOf = o => (db.ah || []).find(x => x.key === o.key);
+  const qtyOf = o => ui.qty[o.key] === undefined ? 1 : ui.qty[o.key];
+  const ahRow = o => { const a = ahOf(o), n = qtyOf(o), name = esc(o.en || o.nl); return `<div class="gr ah" data-k="${esc(o.key)}"><button data-do="ahpick" data-k="${esc(o.key)}"><span><b>${name}</b><small${a ? ' lang="nl"' : ''}>${a ? esc(a.name || 'Product ' + a.product_id) : esc(o.nl)}</small>${o.amt.en ? `<small class="why">Needed: ${esc(o.amt.en)}</small>` : ''}</span></button>${a ? `<div class="step"><button data-do="aless" aria-label="Fewer ${name}" ${n < 1 ? 'disabled' : ''}>${icon('minus')}</button><span>${n || 'Skip'}</span><button data-do="amore" aria-label="More ${name}">${icon('plus')}</button></div>` : `<button class="link" data-do="ahpick" data-k="${esc(o.key)}">Choose</button>`}</div>`; };
   function shareText(items) { return items.filter(o => !o.done).map(o => (o.nl || o.en) + (o.amt.nl ? ', ' + o.amt.nl : '')).join('\n'); }
   async function lists() { const d = await S.loadLists(); Object.assign(db, d); shelf_ = null; }
   const setRow = (o, x) => ({ key: o.key, en: (o.en || '').slice(0, 120), nl: (o.nl || '').slice(0, 120), grp: P.GROUPS.includes(o.grp) ? o.grp : 'Other', ...x });
@@ -200,8 +203,20 @@
       return page(`<form data-form="grocery" class="quick"><label class="search">${icon('plus')}<input name="line" maxlength="120" aria-label="Add to the list" placeholder="Add milk, 2 kg flour, wc-papier…" autocomplete="off" enterkeyhint="done"></label></form>
         <section><div class="row"><h2>Recipes to cook</h2>${ps.length > 1 ? '<button class="link" data-do="unplanall">Clear all</button>' : ''}</div>${ps.length ? `<div class="plans">${ps.map(([p, r]) => `<div data-id="${esc(r.id)}"><button class="pl" data-do="open" data-id="${esc(r.id)}"><b>${esc(r.title)}</b></button><div class="step"><button data-do="pless" aria-label="Fewer servings of ${esc(r.title)}">${icon(p.servings > 1 ? 'minus' : 'close')}</button><span>${r.servings ? 'Serves ' + p.servings : p.servings + ' ×'}</span><button data-do="pmore" aria-label="More servings of ${esc(r.title)}">${icon('plus')}</button></div></div>`).join('')}</div>` : '<p class="muted">Open a recipe and tap Add to the grocery list. The app then adds only what you do not have at home.</p>'}</section>
         ${open.length ? P.GROUPS.map(g => { const in_ = open.filter(o => (P.GROUPS.includes(o.grp) ? o.grp : 'Other') === g); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(grocRow).join('')}</div></section>` : ''; }).join('') : `<p>${done.length ? 'Everything is in the basket.' : 'Nothing to buy.'}</p>`}
+        ${open.length && db.ah ? `<button class="btn" data-do="toah">Send to Albert Heijn</button>` : ''}
         ${done.length ? `<section class="grp"><h2>In the basket</h2><div>${done.map(grocRow).join('')}</div></section><button class="btn" data-do="putaway">Done shopping: put ${done.length} away</button>` : ''}
         ${have.length ? `<details class="more"><summary>Check at home (${have.length})<span class="chev">${icon('down')}</span></summary><p class="muted">These are on the home list. Tap one if you do not have enough.</p><div class="grp">${have.map(o => `<div class="gr"><button data-do="want" data-k="${esc(o.key)}"><span class="tick add">${icon('plus')}</span><span><b>${esc(o.en)}</b><small lang="nl">${esc(o.nl)}</small>${o.note ? `<small class="why">${esc(o.note)}</small>` : ''}</span><span class="amt">${esc(o.amt.en)}</span></button></div>`).join('')}</div></details>` : ''}`);
+    },
+
+    ah: () => {
+      if (!db.ah || !db.groceries) return bar('Albert Heijn') + `<main class="page"><p>${NEED_SQL}</p></main>`;
+      const xs = groceries().items.filter(o => !o.done), yes = xs.filter(ahOf), no = xs.filter(o => !ahOf(o)), links = window.Groceries.baskets(yes.map(o => ({ id: ahOf(o).product_id, n: qtyOf(o) }))), tag = links.map(l => l.url).join();
+      return bar('Send to Albert Heijn') + `<main class="page wide groc">
+        ${yes.length ? `<section class="grp"><h2>Ready to send</h2><p class="muted">Check how many packs you want.</p><div>${yes.map(ahRow).join('')}</div></section>` : ''}
+        ${no.length ? `<section class="grp"><h2>No product chosen yet</h2><p class="muted">Choose once which one you buy. The app remembers it.</p><div>${no.map(ahRow).join('')}</div></section>` : ''}
+        ${xs.length ? '' : '<p>Nothing to buy.</p>'}
+        ${ui.sent && ui.sent === tag ? '<p role="status"><b>You already sent this.</b> Sending it again adds everything a second time.</p>' : ''}
+        ${links.map((l, i) => `<a class="btn" data-sent="${esc(tag)}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Put ${links.length > 1 ? `part ${i + 1} (${l.n})` : l.n + (l.n === 1 ? ' product' : ' products')} in the AH basket</a>`).join('')}</main>`;
     },
 
     stockitem: ({ id, name }) => {
@@ -346,6 +361,17 @@
     const d = document.createElement('dialog'); d.innerHTML = html;
     d.addEventListener('click', e => { if (e.target === d) return d.close(); const b = e.target.closest('button'); if (b) onTap(b, d); });
     d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+  }
+  function ahQty(b, d) { const k = b.closest('[data-k]').dataset.k, y = scrollY; ui.qty[k] = Math.max(0, Math.min(99, qtyOf({ key: k }) + d)); again(); scrollTo(0, y); const x = $(`.ah[data-k="${CSS.escape(k)}"] [data-do="${d > 0 ? 'amore' : 'aless'}"]`); if (x) x.focus({ preventScroll: true }); }
+  function ahPick(o) {
+    const a = ahOf(o), nl = o.nl || o.en;
+    sheet(`<h2>${esc(o.en || o.nl)}</h2>${a ? `<p>Now: <a href="https://www.ah.nl/producten/product/wi${a.product_id}" target="_blank" rel="noopener noreferrer">${esc(a.name || 'Product ' + a.product_id)}</a></p>` : ''}<ol class="how"><li>Find the product and copy its link (Share, then Copy).</li><li>Come back here and paste it.</li></ol><a class="btn second" href="https://www.ah.nl/zoeken?query=${encodeURIComponent(nl)}" target="_blank" rel="noopener noreferrer">Find ${esc(nl)} at ah.nl</a><label>Link of the product<input id="ahlink" autocomplete="off" placeholder="https://www.ah.nl/producten/…"></label><p class="err" role="alert"></p><button class="btn" data-a="save">Save</button>${a ? '<button class="btn plain" data-a="drop">Forget this product</button>' : '<button class="btn plain" data-a="">Cancel</button>'}`, async (b, d) => {
+      const act = b.dataset.a; if (act === undefined) return;
+      const p = act === 'save' && window.Groceries.product($('#ahlink', d).value);
+      if (act === 'save' && !p) { $('.err', d).textContent = 'This link has no product number. It should contain wi and a number, such as wi1524.'; return; }
+      d.close(); if (!act) return;
+      try { if (p) await S.ahSave({ key: o.key, product_id: p.id, name: p.name.slice(0, 120) }); else await S.ahDrop(o.key); await lists(); again(); toast(p ? 'Saved for ' + (o.en || o.nl) : 'Removed'); } catch (e) { fail(e); }
+    });
   }
   function grocMenu(o) {
     const act = async f => { try { await f(); await lists(); again(); } catch (e) { fail(e); } };
@@ -542,7 +568,7 @@
   }
 
   async function backup() {
-    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [] }, null, 1);
+    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [], ah_products: db.ah || [] }, null, 1);
     const file = new File([data], 'recipes-backup.json', { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -558,6 +584,8 @@
     unplanall: async () => { if (!(await ask('Clear all recipes?', 'They leave the grocery list. The recipes themselves stay.', 'Clear', 'Keep them'))) return; await S.planDrop(db.plan.map(p => p.recipe_id)); await lists(); again(); },
     got: async b => { const o = groceries().items.find(x => x.key === b.dataset.k), row = setRow(o, { done: !o.done }), was = JSON.stringify(db.groceries); mark(row); again(); try { await S.groceriesSave([row]); } catch (e) { db.groceries = JSON.parse(was); again(); throw e; } },
     want: async b => { const o = groceries().have.find(x => x.key === b.dataset.k); await S.groceriesSave([setRow(o, { wanted: true, hidden: false })]); await lists(); again(); toast(o.en + ' added'); },
+    toah: () => go('ah'), ahpick: b => ahPick(groceries().items.find(x => x.key === b.dataset.k)),
+    amore: b => ahQty(b, 1), aless: b => ahQty(b, -1),
     gmore: b => grocMenu(groceries().items.find(x => x.key === b.dataset.k)),
     putaway: async () => {
       const xs = groceries().items.filter(o => o.done), fresh = [];
@@ -682,8 +710,9 @@
       if (backFromMs && member(S.me)) { stack.push({ v: 'add' }); acts.onenote(); }
     } catch (e) { fail(e); root.innerHTML = door('<h1>Could not load</h1><p>Check your connection and try again.</p><button class="btn" id="retry">Try again</button>'); $('#retry').onclick = () => location.reload(); }
   })();
+  document.addEventListener('click', e => { const a = e.target.closest('a[data-sent]'); if (a) { ui.sent = a.dataset.sent; setTimeout(() => { if (top().v === 'ah') again(); }, 800); } });
   // While the grocery list is open, show what the other phone ticks.
   setInterval(() => { if (S.demo || !S.me || document.hidden || top().v !== 'groceries' || !db.groceries || $('dialog') || (document.activeElement || {}).name === 'line') return; const was = JSON.stringify([db.stock, db.plan, db.groceries]); lists().then(() => { if (top().v === 'groceries' && !$('dialog') && was !== JSON.stringify([db.stock, db.plan, db.groceries])) again(); }).catch(() => {}); }, 15000);
   // Fetch changes made on the other phone when the app comes back into view.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && ['home', 'recipe', 'pantry', 'groceries'].includes(top().v)) reload().then(() => { if (['home', 'recipe', 'pantry', 'groceries'].includes(top().v) && !['q', 'iq'].includes((document.activeElement || {}).id) && (document.activeElement || {}).name !== 'line') again(); }).catch(console.error); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && ['home', 'recipe', 'pantry', 'groceries', 'ah'].includes(top().v)) reload().then(() => { if (['home', 'recipe', 'pantry', 'groceries', 'ah'].includes(top().v) && !['q', 'iq'].includes((document.activeElement || {}).id) && (document.activeElement || {}).name !== 'line') again(); }).catch(console.error); });
 })();

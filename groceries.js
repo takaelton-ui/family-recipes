@@ -52,5 +52,13 @@
     const shown = new Set([...items.values()].map(i => i.key));
     return { items: [...items.values()].sort(sort), have: have.filter(h => !shown.has(h.key)).sort(sort) };
   }
-  root.Groceries = { build, total };
+  // The product number in a link or text from Albert Heijn, with the name if the link holds one.
+  function product(text) {
+    const s = String(text || '').trim(), m = s.match(/\bwi(\d{1,7})(?:\/([a-z0-9-]+))?/i) || s.match(/^(\d{2,7})$/); if (!m) return null;
+    const name = (m[2] || '').replace(/-/g, ' ').replace(/^ah\b/i, 'AH').trim();
+    return { id: +m[1], name: name && name[0].toUpperCase() + name.slice(1) };
+  }
+  // AH takes at most 25 products in one link.
+  function baskets(xs) { const by = new Map(), out = []; for (const x of xs) if (x.n > 0) by.set(x.id, (by.get(x.id) || 0) + x.n); const all = [...by]; for (let i = 0; i < all.length; i += 25) out.push({ n: Math.min(25, all.length - i), url: 'https://www.ah.nl/mijnlijst/add-multiple?' + all.slice(i, i + 25).map(([id, n]) => 'p=' + id + ':' + n).join('&') }); return out; }
+  root.Groceries = { build, total, product, baskets };
 })(typeof window === 'undefined' ? globalThis : window);
