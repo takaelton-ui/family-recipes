@@ -24,3 +24,13 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 3. Add each user to `public.members` with a name and colour. Only listed people can see anything.
 4. Put the project URL and publishable key in `config.js`. Never put a secret key there.
 5. For OneNote, register a single-page application with Microsoft for personal accounts, with the app's web address as redirect URI and the delegated permission `Notes.Read`. Put its client ID in `config.js`.
+
+## Our Library
+
+`library/` is a second app in the same project: the books and games at home. It uses the same sign-in and family list.
+
+- Run `supabase/library.sql` in the SQL editor. It can be run again safely.
+- Deploy `supabase/functions/library` as a function named `library`, with JWT verification on. It reads titles from photos with the same `GEMINI_API_KEY`.
+- Book details and covers come from Google Books and Open Library, straight from the browser.
+
+`apps.js` is the "Our apps" page that every family app shows. Add an app to the list there and it appears everywhere.
