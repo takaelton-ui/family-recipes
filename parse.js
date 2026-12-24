@@ -193,6 +193,10 @@ yeast|gist;dry yeast|droge gist;instant yeast|instantgist;fresh yeast|verse gist
       } else if (mode === 'steps') { const s = l.replace(NUMB, ''); if (s) r.steps.push({ text: s, image: -1 }); }
       else notes.push(l);
     });
+    // A lone photo, or one after the last step, usually shows the finished dish.
+    const withPic = r.steps.filter(x => x.image >= 0), end = r.steps[r.steps.length - 1];
+    const dish = r.image < 0 && (withPic.length === 1 ? withPic[0] : end && end.image >= 0 ? end : null);
+    if (dish) { r.image = dish.image; dish.image = -1; }
     r.notes = notes.join('\n');
     r.title = r.title || 'Untitled recipe';
     return r;
