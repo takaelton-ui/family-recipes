@@ -1,5 +1,5 @@
-/* White paper, black type, fine rules and one burgundy accent. Photos carry the colour. */
-:root{color-scheme:light dark;--bg:light-dark(#FFFFFF,#100D0E);--ink:light-dark(#111111,#F5F1EF);--soft:light-dark(#625C5C,#B4ABA9);--line:light-dark(#DCD8D7,#38312F);--fill:light-dark(#F5F3F2,#1D1819);--field:light-dark(#FFFFFF,#171314);--edge:light-dark(#8C8584,#8A807E);--butter:light-dark(#EFE3E5,#3B1A23);--act:light-dark(#7A1530,#A32846);--link:light-dark(#7A1530,#F0A0B2);--bad:light-dark(#A32A10,#FF9B7C);--badbg:light-dark(#FBECE8,#43211A);--good:light-dark(#2F5D3A,#9CCB92);--head:"Bodoni Moda","Didot","Bodoni 72",Georgia,serif;font-optical-sizing:auto}
+/* White paper, black type, fine rules and one bottle-green accent. Photos carry the colour. */
+:root{color-scheme:light dark;--bg:light-dark(#FFFFFF,#100D0E);--ink:light-dark(#111312,#F3F1EC);--soft:light-dark(#625C5C,#B4ABA9);--line:light-dark(#DCD8D7,#38312F);--fill:light-dark(#F5F3F2,#1D1819);--field:light-dark(#FFFFFF,#171314);--edge:light-dark(#8C8584,#8A807E);--butter:light-dark(#DFE9E3,#1C352C);--act:light-dark(#14342B,#2F6B56);--link:light-dark(#1B5141,#9FD0BB);--bad:light-dark(#A32A10,#FF9B7C);--badbg:light-dark(#FBECE8,#43211A);--good:light-dark(#2F5D3A,#9CCB92);--head:"Bodoni Moda","Didot","Bodoni 72",Georgia,serif;font-optical-sizing:auto}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -94,7 +94,7 @@ svg{flex:none;display:block}
 .time{align-self:flex-start;width:auto;background:#F5F1EF;color:#171213}
 .cook details{border-top:1px solid var(--line);max-width:760px;width:100%;margin:0 auto}.cook summary{display:flex;align-items:center;justify-content:space-between;min-height:54px;font-weight:600;cursor:pointer;list-style:none}.cook summary::-webkit-details-marker{display:none}details[open]>summary .chev{transform:rotate(180deg)}
 .cook .nav{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;max-width:760px;width:100%;margin:8px auto 0;position:sticky;bottom:0}.cook .nav .second{width:60px;padding:0}
-#timer{position:fixed;z-index:8;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));background:#F5F1EF;color:#171213;border-radius:0;min-height:52px;padding:0 8px 0 20px;display:flex;align-items:center;gap:10px;font:500 22px var(--head);font-variant-numeric:tabular-nums;box-shadow:0 4px 18px rgba(0,0,0,.3)}#timer.end{background:#7A1530;color:#fff}
+#timer{position:fixed;z-index:8;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));background:#F5F1EF;color:#171213;border-radius:0;min-height:52px;padding:0 8px 0 20px;display:flex;align-items:center;gap:10px;font:500 22px var(--head);font-variant-numeric:tabular-nums;box-shadow:0 4px 18px rgba(0,0,0,.3)}#timer.end{background:#14342B;color:#fff}
 
 /* adding and editing */
 .opt{display:flex;align-items:center;gap:16px;padding:14px;border-radius:0;text-align:left;width:100%;background:var(--c);color:#171213;min-height:104px}.opt .i{width:40px;height:40px;stroke-width:1.700;margin:0 6px}.opt b{display:block;font:500 23px/1.15 var(--head);letter-spacing:-.005em}.opt small{font-size:16px;line-height:1.35;display:block;margin-top:3px}
@@ -200,3 +200,4 @@ label>input,label>textarea,label>select,.ir input,.ir select,.sr textarea{border
 .going b,.need h3,.grp h2{font-weight:500}.grp h2{font-size:26px}.cook .time,.cook .nav .btn:not(.second){background:#F5F1EF;color:#171213}.cook .second{border-color:#6B5C5E}
 .icon.i{fill:currentColor}
 @media (min-width:700px){.lead{display:grid;grid-template-columns:3fr 2fr;gap:36px;align-items:end;border-bottom:1px solid var(--ink);padding-bottom:28px;margin-bottom:16px}.lead .shotbox{aspect-ratio:4/3}.lead .said{border:0;padding:0}.rc b{font-size:23px}.hero{aspect-ratio:auto;height:min(62dvh,560px)}.hero:has(.plate){aspect-ratio:auto}}
+.logo{display:block;width:min(100%,620px);height:auto;margin:0 auto;overflow:visible;fill:currentColor;color:light-dark(#14342B,#F3F1EA)}.logo.tall{width:min(74%,290px)}.shelf h1{padding:4px 0 2px}.login h1{padding:26px 0 24px}.cook .logo{color:inherit}
