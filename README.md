@@ -7,7 +7,7 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `store.js` talks to Supabase and OneNote; without settings in `config.js` the app runs as a demo
 - `groceries.js` works out the grocery list from the planned recipes and what is at home
 - `web.js` reads recipe websites (ingredients, steps, step photos, YouTube video)
-- `supabase/functions/fetch-page` fetches a website for a signed-in member
+- `supabase/functions/fetch-page` fetches a website for a signed-in member, and lets Google Gemini read photos, PDFs and YouTube videos (secret `GEMINI_API_KEY`)
 - `icons.js` holds the icons (Phosphor, MIT) and shows one for recipes without a photo
 - `app.js` and `style.css` hold the screens
 - `supabase/003_stock.sql` adds the list of what is at home, with a status per product

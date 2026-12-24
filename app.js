@@ -270,13 +270,15 @@
     },
 
     web: () => bar('From a website') + (S.demo ? `<main class="page"><h2>This works once the app is live</h2><p>Then you paste a link, and the app brings over the ingredients, steps, photos and video. For now you can paste the text of a recipe.</p><button class="btn" data-do="paste">Paste text</button></main>`
-      : `<main class="page"><form data-form="web"><label>Link to the recipe<input id="link" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" required></label><p class="muted">Step photos and a YouTube video come along when the website provides them.</p><button class="btn">Get the recipe</button><p id="busy" role="status" class="muted"></p></form></main>`),
+      : `<main class="page"><form data-form="web"><label>Link to the recipe or YouTube video<input id="link" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://" required></label><p class="muted">Step photos and a YouTube video come along when the website provides them.</p><button class="btn">Get the recipe</button><p id="busy" role="status" class="muted"></p></form></main>`),
 
     add: () => {
       const o = (act, k, t, d) => `<button class="opt" data-do="${act}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
-      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a website', 'With step photos and video, if the site has them')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}
-        <p class="muted">Reading a recipe from a photo or file comes in the next version.</p></main>`;
+      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a website', 'Or a YouTube video')}${o('scan', 'photo', 'From a photo or PDF', 'A cookbook page, a handwritten recipe or a screenshot')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}</main>`;
     },
+
+    scan: () => bar('From a photo or PDF') + (S.demo ? `<main class="page"><h2>This works in the real app</h2><p>Take a photo of a cookbook page or a handwritten recipe, and Google AI fills in the recipe with the Dutch names.</p></main>`
+      : `<main class="page"><p>Photos of one recipe: a cookbook page, a handwritten card or a screenshot. You can choose more photos when it runs over several pages.</p><label class="btn file">${icon('photo')}Take or choose photos<input type="file" id="scan" accept="image/*,application/pdf" multiple></label><p id="busy" role="status" class="muted"></p><p class="muted">The photos go to Google AI to be read. You check the result before it is saved.</p></main>`),
 
     paste: () => bar('Paste text') + `<main class="page"><form data-form="paste"><label>The whole recipe<textarea id="pasted" rows="14" required placeholder="Pancakes&#10;Serves 4&#10;&#10;Ingredients&#10;200 g flour&#10;2 eggs&#10;&#10;Method&#10;Mix and bake."></textarea></label><p class="muted">You check the result before it is saved.</p><button class="btn">Read the recipe</button></form></main>`,
 
@@ -511,6 +513,7 @@
   root.addEventListener('change', e => {
     const x = e.target;
     if (x.dataset.f === 'nl') { const en = field(x.closest('.ir'), 'en'); if (!en.value) { en.value = T.toEnglish(x.value); checkNames(); retitle(x.closest('.ir')); } }
+    if (x.id === 'scan' && x.files.length) { scan([...x.files]).catch(fail).finally(() => { x.value = ''; }); return; }
     if (x.id === 'pack' && x.files[0]) { openPack(x.files[0]).catch(fail); return; }
     if (x.dataset.stat) { const s = db.stock.find(y => y.id === x.dataset.stat), was = s.status, now = x.value; s.status = now; shelf_ = null; items(); S.stockSave({ id: s.id, status: now }).then(() => toast(s.en + ': ' + STATUS[now])).catch(e => { s.status = was; shelf_ = null; if (top().v === 'pantry') items(); fail(e); }); return; }
     if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
@@ -637,7 +640,7 @@
     cook: () => { ui.step = 0; go('cook', { id: top().id }); return awake(); },
     next: () => turn(1), prev: () => turn(-1),
     play: b => { const f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + b.dataset.v + '?autoplay=1&playsinline=1&rel=0' + (+b.dataset.t ? '&start=' + b.dataset.t : ''); f.title = 'Recipe video'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; b.parentNode.replaceChildren(f); },
-    web: () => go('web'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
+    web: () => go('web'), scan: () => go('scan'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
     timer: b => startTimer(+b.dataset.m),
     back: () => { if (top().v === 'edit' && ui.queue.length) return leave().then(ok => { if (ok) { ui.queue = []; stack.pop(); render(); scrollTo(0, 0); } }); return back(); },
     settings: () => { if (top().v !== 'settings') go('settings'); }, add: () => go('add'), paste: () => go('paste'), open: b => go('recipe', { id: b.dataset.id }),
@@ -685,15 +688,36 @@
   function addRow(i) { $('#rows').insertAdjacentHTML('beforeend', rowHtml(i, true)); const r = $('#rows').lastElementChild; $('input', r).focus(); dirty = true; }
   root.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) busy(b, () => acts[b.dataset.do](b)); });
 
+  // ---------- Google AI reads a recipe ----------
+  const say = t => { const b = $('#busy'); if (b) b.textContent = t; };
+  function fromAI(r, extra) {
+    const s = (x, n) => String(x == null ? '' : x).trim().slice(0, n), int = (x, m) => Number.isFinite(+x) && +x >= 1 ? Math.min(m, Math.round(+x)) : null;
+    const ingredients = (r.ingredients || []).slice(0, 200).map(i => s(i.heading, 200) && !s(i.en, 200) ? { head: s(i.heading, 200) } : { amount: s(i.amount, 40), unit: UNITS.includes(s(i.unit, 20)) ? s(i.unit, 20) : '', en: s(i.en, 200), nl: s(i.nl, 200), note: [UNITS.includes(s(i.unit, 20)) ? '' : s(i.unit, 20), s(i.note, 300)].filter(Boolean).join(', ') }).filter(i => 'head' in i || i.en || i.nl);
+    const d = { ...blank(), title: s(r.title, 200) || 'Untitled recipe', category: CATS.includes(r.category) ? r.category : '', cuisine: s(r.cuisine, 60), servings: int(r.servings, 99), minutes: int(r.minutes, 10000), ingredients, steps: (r.steps || []).slice(0, 100).map(x => ({ text: s(x, 5000) })).filter(x => x.text), notes: s(r.notes, 20000), ...extra };
+    d.warn = 'Google AI filled this in. Compare the amounts with the original before you save.';
+    return d;
+  }
+  async function scan(fs) {
+    if (fs.length > 8) throw new Error('Choose at most 8 photos.');
+    const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(new Error('This file could not be read.')); r.readAsDataURL(b); });
+    say('Reading the recipe… this can take half a minute.');
+    try {
+      const files = []; for (const f of fs) { const pdf = f.type === 'application/pdf', b = pdf ? f : await S.shrink(f, 1800); files.push({ type: pdf ? f.type : 'image/jpeg', data: await b64(b) }); }
+      if (files.reduce((n, f) => n + f.data.length, 0) > 13e6) throw new Error('These files are too large together. Choose fewer photos.');
+      const r = await S.readRecipe({ files }); if (top().v !== 'scan') return;
+      openDraft(fromAI(r, { source: 'photo' })); dirty = true;
+    } finally { say(''); }
+  }
   const forms = {
     login: async f => { await S.signIn(f.email.value.trim(), f.password.value); await enter(); },
     password: async f => { await S.password(f.password.value); f.reset(); toast('Password changed'); },
     web: async f => {
-      const say = t => { const b = $('#busy'); if (b) b.textContent = t; };
-      say('Getting the page…');
+      const link = $('#link', f).value.trim(), yt = Web.youtube(link);
+      say(yt ? 'Watching the video… this can take a minute.' : 'Getting the page…');
       try {
-        const page = await S.fetchPage($('#link', f).value.trim()), r = Web.read(page.html, page.url);
-        if (!r) throw new Error('No recipe was found on this page. Copy the text and use Paste text.');
+        if (yt) { const r = await S.readRecipe({ video: 'https://www.youtube.com/watch?v=' + yt.id }); if (top().v !== 'web') return; openDraft(fromAI(r, { source: 'web', video_url: 'https://youtu.be/' + yt.id })); dirty = true; return; }
+        const page = await S.fetchPage(link), r = Web.read(page.html, page.url);
+        if (!r) { say('Reading the page with Google AI…'); const x = await S.readRecipe({ text: Web.text(page.html) }); if (top().v !== 'web') return; openDraft(fromAI(x, { source: 'web', source_url: page.url.slice(0, 2000) })); dirty = true; return; }
         const n = r.steps.filter(s => s.image).length; say(n ? 'Getting ' + n + ' step photos…' : 'Reading the recipe…');
         const d = { ...blank(), title: r.title, servings: r.servings, minutes: r.minutes, ingredients: r.ingredients, steps: r.steps, video_url: r.video_url, source: 'web', source_url: page.url.slice(0, 2000) };
         await fetchPhotos(d, r.image, S.fetchImage);

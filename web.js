@@ -65,5 +65,6 @@
       ingredients: lines.map(l => T.ingredient(l, lang)), steps, image: cover, video_url: vid ? 'https://youtu.be/' + vid.id : ''
     };
   }
-  window.RecipeWeb = { read, youtube };
+  const text = html => { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,nav,footer,noscript,svg').forEach(x => x.remove()); return plain(d.body.innerHTML).slice(0, 60000); };
+  window.RecipeWeb = { read, youtube, text };
 })();

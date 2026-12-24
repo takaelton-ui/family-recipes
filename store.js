@@ -3,11 +3,11 @@
   'use strict';
   const cfg = window.APP_CONFIG || {};
 
-  async function shrink(file) {
+  async function shrink(file, max = 1400) {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('This picture could not be read.')); i.src = url; });
-      const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
       const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
@@ -111,6 +111,7 @@
         return out;
       },
       fetchPage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (d.error) throw new Error(d.error); return d; },
+      readRecipe: async body => { const d = ok(await sb.functions.invoke('fetch-page', { body })); if (d.error) throw new Error(d.error); return d.recipe; },
       fetchImage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (!(d instanceof Blob)) throw new Error(d.error || 'No picture'); return d; }
     };
     return s;
@@ -160,5 +161,6 @@
   };
 
   window.Store = cfg.supabaseUrl ? cloud() : demo();
+  window.Store.shrink = shrink;
   window.OneNote = onenote;
 })();
