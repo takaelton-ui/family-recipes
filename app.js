@@ -7,8 +7,8 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (q, el) => (el || document).querySelector(q), $$ = (q, el) => [...(el || document).querySelectorAll(q)];
 
-  const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], ah: [], photos: {} };
-  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', qty: {}, sent: '', iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
+  const db = { members: [], recipes: [], ratings: [], names: [], stock: [], plan: [], groceries: [], ah: [], usuals: [], photos: {} };
+  const ui = { owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', qty: {}, sent: '', usual: false, iq: '', sort: 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
   let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
 
   // ---------- helpers ----------
@@ -87,6 +87,13 @@
   const groceries = () => window.Groceries.build({ plan: db.plan || [], recipes: db.recipes, stock: db.stock || [], rows: db.groceries || [], stockFor: k => atHome().get(k), keyOf: itemKey, P, T });
   const planBtn = r => { if (!r.ingredients.some(i => !i.head)) return ''; const p = planned(r.id); return `<button class="btn second" data-do="plan">${icon(p ? 'check' : 'cart')}${p ? 'On the grocery list' : 'Add to the grocery list'}</button>`; };
   const grocRow = o => `<div class="gr${o.done ? ' done' : ''}"><button data-do="got" data-k="${esc(o.key)}" aria-pressed="${!!o.done}"><span class="tick">${icon('check')}</span><span><b>${esc(o.en || o.nl)}</b>${o.nl && o.nl !== o.en ? `<small lang="nl">${esc(o.nl)}</small>` : ''}${o.why.length ? `<small class="why">${esc(o.why.join(', '))}</small>` : ''}</span><span class="amt">${esc(o.amt.en)}</span></button><button class="icon" data-do="gmore" data-k="${esc(o.key)}" aria-label="More for ${esc(o.en || o.nl)}">${icon('dots')}</button></div>`;
+  // Often bought first; what is still at home goes last.
+  function usualBox(items) {
+    if (!db.usuals || !db.usuals.length) return '';
+    const on = new Set(items.map(o => o.key)), home = u => { const a = atHome().get(u.key); return !!a && !a.swap && a.s.status === 'in'; };
+    const xs = db.usuals.filter(u => !on.has(u.key)).sort((a, b) => home(a) - home(b) || b.times - a.times || a.en.localeCompare(b.en)); if (!xs.length) return '';
+    return `<details class="more usual" ${ui.usual ? 'open' : ''}><summary>Our usuals (${xs.length})<span class="chev">${icon('down')}</span></summary><p class="muted">Tap to add. A tick means it is still at home.</p><div class="tags">${xs.map(u => `<button data-do="usual" data-k="${esc(u.key)}" aria-label="Add ${esc(u.en)}${home(u) ? ', still at home' : ''}">${icon(home(u) ? 'check' : 'plus')}${esc(u.en)}</button>`).join('')}</div></details>`;
+  }
   const ahOf = o => (db.ah || []).find(x => x.key === o.key);
   const qtyOf = o => ui.qty[o.key] === undefined ? 1 : ui.qty[o.key];
   const ahRow = o => { const a = ahOf(o), n = qtyOf(o), name = esc(o.en || o.nl); return `<div class="gr ah" data-k="${esc(o.key)}"><button data-do="ahpick" data-k="${esc(o.key)}"><span><b>${name}</b><small${a ? ' lang="nl"' : ''}>${a ? esc(a.name || 'Product ' + a.product_id) : esc(o.nl)}</small>${o.amt.en ? `<small class="why">Needed: ${esc(o.amt.en)}</small>` : ''}</span></button>${a ? `<div class="step"><button data-do="aless" aria-label="Fewer ${name}" ${n < 1 ? 'disabled' : ''}>${icon('minus')}</button><span>${n || 'Skip'}</span><button data-do="amore" aria-label="More ${name}">${icon('plus')}</button></div>` : `<button class="link" data-do="ahpick" data-k="${esc(o.key)}">Choose</button>`}</div>`; };
@@ -201,6 +208,7 @@
       if (!db.groceries) return page(`<p>${NEED_SQL} Your recipes and home list keep working.</p>`);
       const { items: xs, have } = groceries(), open = xs.filter(o => !o.done), done = xs.filter(o => o.done), ps = db.plan.map(p => [p, db.recipes.find(r => r.id === p.recipe_id)]).filter(x => x[1]);
       return page(`<form data-form="grocery" class="quick"><label class="search">${icon('plus')}<input name="line" maxlength="120" aria-label="Add to the list" placeholder="Add milk, 2 kg flour, wc-papier…" autocomplete="off" enterkeyhint="done"></label></form>
+        ${usualBox(xs)}
         <section><div class="row"><h2>Recipes to cook</h2>${ps.length > 1 ? '<button class="link" data-do="unplanall">Clear all</button>' : ''}</div>${ps.length ? `<div class="plans">${ps.map(([p, r]) => `<div data-id="${esc(r.id)}"><button class="pl" data-do="open" data-id="${esc(r.id)}"><b>${esc(r.title)}</b></button><div class="step"><button data-do="pless" aria-label="Fewer servings of ${esc(r.title)}">${icon(p.servings > 1 ? 'minus' : 'close')}</button><span>${r.servings ? 'Serves ' + p.servings : p.servings + ' ×'}</span><button data-do="pmore" aria-label="More servings of ${esc(r.title)}">${icon('plus')}</button></div></div>`).join('')}</div>` : '<p class="muted">Open a recipe and tap Add to the grocery list. The app then adds only what you do not have at home.</p>'}</section>
         ${open.length ? P.GROUPS.map(g => { const in_ = open.filter(o => (P.GROUPS.includes(o.grp) ? o.grp : 'Other') === g); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(grocRow).join('')}</div></section>` : ''; }).join('') : `<p>${done.length ? 'Everything is in the basket.' : 'Nothing to buy.'}</p>`}
         ${open.length && db.ah ? `<button class="btn" data-do="toah">Send to Albert Heijn</button>` : ''}
@@ -375,9 +383,10 @@
   }
   function grocMenu(o) {
     const act = async f => { try { await f(); await lists(); again(); } catch (e) { fail(e); } };
-    sheet(`<h2>${esc(o.en || o.nl)}</h2>${o.lines.length ? `<ul class="from">${o.lines.map(l => `<li>${esc(l.text)}<small>${esc(l.title)}</small></li>`).join('')}</ul>` : ''}<a class="btn second" href="https://www.ah.nl/zoeken?query=${encodeURIComponent(o.nl || o.en)}" target="_blank" rel="noopener noreferrer">Find at Albert Heijn</a>${o.known ? '<button class="btn second" data-a="have">We have this at home</button>' : ''}<button class="btn second" data-a="hide">Not this time</button><button class="btn plain" data-a="">Close</button>`, (b, d) => {
+    sheet(`<h2>${esc(o.en || o.nl)}</h2>${o.lines.length ? `<ul class="from">${o.lines.map(l => `<li>${esc(l.text)}<small>${esc(l.title)}</small></li>`).join('')}</ul>` : ''}<a class="btn second" href="https://www.ah.nl/zoeken?query=${encodeURIComponent(o.nl || o.en)}" target="_blank" rel="noopener noreferrer">Find at Albert Heijn</a>${o.known ? '<button class="btn second" data-a="have">We have this at home</button>' : ''}${db.usuals ? `<button class="btn second" data-a="usual">${db.usuals.some(u => u.key === o.key) ? 'Remove from our usuals' : 'Add to our usuals'}</button>` : ''}<button class="btn second" data-a="hide">Not this time</button><button class="btn plain" data-a="">Close</button>`, (b, d) => {
       d.close(); const a = b.dataset.a;
       if (a === 'have') act(async () => { const old = db.stock.find(s => s.id === o.stock) || db.stock.find(s => itemKey(s.counts) === o.key); await S.stockSave(old ? { id: old.id, status: 'in' } : { en: o.en, nl: o.nl, grp: P.GROUPS.includes(o.grp) ? o.grp : 'Other', status: 'in', counts: o.key }); await S.groceriesDrop([o.key]); });
+      if (a === 'usual') { const has = db.usuals.some(u => u.key === o.key); act(async () => { if (has) await S.usualDrop(o.key); else await S.usualSave([{ ...setRow(o, {}), en: o.en || o.nl, times: 1 }]); toast((o.en || o.nl) + (has ? ' removed from' : ' added to') + ' our usuals'); }); }
       if (a === 'hide') act(() => o.manual ? S.groceriesDrop([o.key]) : S.groceriesSave([setRow(o, { hidden: true, wanted: false, done: false, amount: '' })]));
     });
   }
@@ -568,7 +577,7 @@
   }
 
   async function backup() {
-    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [], ah_products: db.ah || [] }, null, 1);
+    const data = JSON.stringify({ saved: new Date().toISOString(), members: db.members.map(m => ({ user_id: m.user_id, name: m.name })), recipes: db.recipes, ratings: db.ratings, names: db.names, stock: db.stock || [], plan: db.plan || [], groceries: db.groceries || [], ah_products: db.ah || [], usuals: db.usuals || [] }, null, 1);
     const file = new File([data], 'recipes-backup.json', { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') throw e; } return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -584,6 +593,7 @@
     unplanall: async () => { if (!(await ask('Clear all recipes?', 'They leave the grocery list. The recipes themselves stay.', 'Clear', 'Keep them'))) return; await S.planDrop(db.plan.map(p => p.recipe_id)); await lists(); again(); },
     got: async b => { const o = groceries().items.find(x => x.key === b.dataset.k), row = setRow(o, { done: !o.done }), was = JSON.stringify(db.groceries); mark(row); again(); try { await S.groceriesSave([row]); } catch (e) { db.groceries = JSON.parse(was); again(); throw e; } },
     want: async b => { const o = groceries().have.find(x => x.key === b.dataset.k); await S.groceriesSave([setRow(o, { wanted: true, hidden: false })]); await lists(); again(); toast(o.en + ' added'); },
+    usual: async b => { const u = db.usuals.find(x => x.key === b.dataset.k); await S.groceriesSave([{ key: u.key, en: u.en, nl: u.nl, grp: u.grp, wanted: true, done: false, hidden: false }]); await lists(); again(); toast(u.en + ' added'); const n = $('.usual button'); if (n) n.focus({ preventScroll: true }); },
     toah: () => go('ah'), ahpick: b => ahPick(groceries().items.find(x => x.key === b.dataset.k)),
     amore: b => ahQty(b, 1), aless: b => ahQty(b, -1),
     gmore: b => grocMenu(groceries().items.find(x => x.key === b.dataset.k)),
@@ -591,6 +601,8 @@
       const xs = groceries().items.filter(o => o.done), fresh = [];
       for (const o of xs) { const old = db.stock.find(s => s.id === o.stock) || db.stock.find(s => itemKey(s.counts) === o.key); if (old) { if (old.status !== 'in') await S.stockSave({ id: old.id, status: 'in' }); } else if (o.known) await S.stockSave({ en: o.en, nl: o.nl, grp: P.GROUPS.includes(o.grp) ? o.grp : 'Other', status: 'in', counts: o.key }); else if (!o.manual) fresh.push(o); }
       for (const o of fresh) await S.stockSave({ en: o.en, nl: o.nl, grp: 'Other', status: 'in', counts: o.key });
+      const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+      if (db.usuals) await S.usualSave(xs.map(o => db.usuals.find(u => u.key === o.key)).filter(Boolean).map(({ key, en, nl, grp, times }) => ({ key, en, nl, grp, times: times + 1, last_bought: day })));
       await S.groceriesDrop(db.groceries.filter(r => r.done || r.hidden && !r.wanted).map(r => r.key)); await lists(); again(); scrollTo(0, 0); toast('Put away. Your home list is up to date.');
     },
     share: async () => {
@@ -710,6 +722,7 @@
       if (backFromMs && member(S.me)) { stack.push({ v: 'add' }); acts.onenote(); }
     } catch (e) { fail(e); root.innerHTML = door('<h1>Could not load</h1><p>Check your connection and try again.</p><button class="btn" id="retry">Try again</button>'); $('#retry').onclick = () => location.reload(); }
   })();
+  document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('.usual')) ui.usual = e.target.open; }, true);
   document.addEventListener('click', e => { const a = e.target.closest('a[data-sent]'); if (a) { ui.sent = a.dataset.sent; setTimeout(() => { if (top().v === 'ah') again(); }, 800); } });
   // While the grocery list is open, show what the other phone ticks.
   setInterval(() => { if (S.demo || !S.me || document.hidden || top().v !== 'groceries' || !db.groceries || $('dialog') || (document.activeElement || {}).name === 'line') return; const was = JSON.stringify([db.stock, db.plan, db.groceries]); lists().then(() => { if (top().v === 'groceries' && !$('dialog') && was !== JSON.stringify([db.stock, db.plan, db.groceries])) again(); }).catch(() => {}); }, 15000);
