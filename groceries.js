@@ -60,5 +60,5 @@
   }
   // AH takes at most 25 products in one link.
   function baskets(xs) { const by = new Map(), out = []; for (const x of xs) if (x.n > 0) by.set(x.id, (by.get(x.id) || 0) + x.n); const all = [...by]; for (let i = 0; i < all.length; i += 25) out.push({ n: Math.min(25, all.length - i), url: 'https://www.ah.nl/mijnlijst/add-multiple?' + all.slice(i, i + 25).map(([id, n]) => 'p=' + id + ':' + n).join('&') }); return out; }
-  root.Groceries = { build, total, product, baskets };
+  root.Groceries = { build, total, product, baskets, CUP };
 })(typeof window === 'undefined' ? globalThis : window);

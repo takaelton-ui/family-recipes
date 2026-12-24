@@ -35,11 +35,21 @@
     const st = (en, nl, brand, grp, status, counts, swap) => ({ id: 's' + ++n, en, nl, brand, grp, status, counts: counts || en.toLowerCase(), swap: swap || '', note: '' });
     let stock = [st('Olive oil', 'Olijfolie', '', 'Oils and vinegar', 'low'), st('Dried thyme', 'Gedroogde tijm', '', 'Spices and seasoning', 'in', '', 'thyme'), st('Ground cumin', 'Gemalen komijn', '', 'Spices and seasoning', 'in', 'cumin'), st('Cinnamon', 'Kaneel', '', 'Spices and seasoning', 'in'), st('Flour', 'Bloem', '', 'Baking', 'in'), st('Raw cane sugar', 'Ruwe rietsuiker', '', 'Baking', 'in', 'cane sugar', 'sugar'), st('Mustard', 'Mosterd', '', 'Sauces and spreads', 'out'), st('Vegetable stock cubes', 'Groentebouillon', '', 'Spices and seasoning', 'in', 'stock cubes'), st('Red lentils', 'Rode linzen', '', 'Grains and pasta', 'in'), st('Onions', 'Uien', '', 'Vegetables', 'in')];
     let plan = [{ recipe_id: 'd4', servings: 6 }], groceries = [], usuals = [{ key: 'milk', en: 'Milk', nl: 'Melk', grp: 'Dairy and eggs', times: 8, last_bought: '2026-12-20' }, { key: 'olive oil', en: 'Olive oil', nl: 'Olijfolie', grp: 'Oils and vinegar', times: 3, last_bought: '2026-12-12' }, { key: 'kitchen roll', en: 'Kitchen roll', nl: 'Keukenpapier', grp: 'Other', times: 3, last_bought: '2026-12-12' }], ah = [{ key: 'butter', product_id: 193236, name: 'AH Roomboter ongezouten, 250 g' }, { key: 'olive oil', product_id: 48897, name: 'AH Olijfolie extra vierge, 0,5 l' }];
+    let meals = [], books = [], inBook = [], diary = [], votes = [{ recipe_id: 'd2', user_id: 'b' }, { recipe_id: 'd3', user_id: 'b' }];
     const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
     return {
       demo: true, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
-      load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries, ah, usuals }),
-      loadLists: async () => copy({ stock, plan, groceries, ah, usuals }),
+      load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes }),
+      loadLists: async () => copy({ stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes }),
+      mealSave: async x => { const o = x.id && meals.find(y => y.id === x.id); if (o) Object.assign(o, x); else meals.push({ recipe_id: null, title: '', servings: 1, created_at: new Date().toISOString(), ...x, id: 'm' + ++n }); },
+      mealDrop: async id => { meals = meals.filter(x => x.id !== id); },
+      bookSave: async x => { const o = x.id && books.find(y => y.id === x.id); if (o) { Object.assign(o, x); return o.id; } books.push({ kind: 'book', guests: null, serve_at: null, ...x, id: 'b' + ++n }); return 'b' + n; },
+      bookDrop: async id => { books = books.filter(x => x.id !== id); inBook = inBook.filter(x => x.book_id !== id); },
+      bookPut: async (book_id, ids, on) => { inBook = inBook.filter(x => !(x.book_id === book_id && ids.includes(x.recipe_id))); if (on) for (const recipe_id of ids) inBook.push({ book_id, recipe_id }); },
+      diarySave: async x => { const o = x.id && diary.find(y => y.id === x.id); if (o) Object.assign(o, x); else diary.push({ note: '', ...x, id: 'y' + ++n }); },
+      diaryDrop: async id => { diary = diary.filter(x => x.id !== id); },
+      vote: async (recipe_id, on) => { votes = votes.filter(x => !(x.recipe_id === recipe_id && x.user_id === 'a')); if (on) votes.push({ recipe_id, user_id: 'a' }); },
+      votesClear: async ids => { votes = votes.filter(x => !ids.includes(x.recipe_id)); },
       usualSave: async xs => { for (const x of xs) usuals = usuals.filter(y => y.key !== x.key).concat(x); },
       usualDrop: async key => { usuals = usuals.filter(y => y.key !== key); },
       ahSave: async x => { ah = ah.filter(y => y.key !== x.key).concat(x); },
@@ -51,7 +61,7 @@
       remove: async id => { recipes.splice(recipes.findIndex(x => x.id === id), 1); },
       rate: async (id, stars) => { ratings = ratings.filter(x => !(x.recipe_id === id && x.user_id === 'a')); if (stars) ratings.push({ recipe_id: id, user_id: 'a', stars }); },
       learn: async xs => { for (const x of xs) { const o = names.find(y => y.en === x.en); if (o) Object.assign(o, x); else names.push({ grp: '', same_as: '', ...x }); } },
-      stockSave: async x => { const o = x.id && stock.find(y => y.id === x.id); if (o) Object.assign(o, x); else stock.push({ nl: '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '', ...x, id: 's' + ++n }); },
+      stockSave: async x => { const o = x.id && stock.find(y => y.id === x.id); if (o) Object.assign(o, x); else stock.push({ nl: '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '', frozen: false, ...x, id: 's' + ++n }); },
       planSave: async (recipe_id, servings) => { const o = plan.find(x => x.recipe_id === recipe_id); if (o) o.servings = servings; else plan.push({ recipe_id, servings }); },
       planDrop: async ids => { plan = plan.filter(x => !ids.includes(x.recipe_id)); },
       groceriesSave: async xs => { for (const x of xs) { const o = groceries.find(y => y.key === x.key); if (o) Object.assign(o, x); else groceries.push({ en: '', nl: '', grp: 'Other', amount: '', wanted: false, done: false, hidden: false, ...x }); } },
@@ -83,7 +93,16 @@
         const [members, recipes, ratings, names, lists] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), s.loadLists()]);
         return { members, recipes, ratings, names, ...lists };
       },
-      loadLists: async () => { const [stock, plan, groceries, ah, usuals] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key'])]); return { stock, plan: groceries && plan, groceries, ah, usuals }; },
+      loadLists: async () => { const [stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key']), maybe('meals', ['day', 'created_at']), maybe('books', ['name', 'id']), maybe('book_recipes', ['book_id', 'created_at']), maybe('diary', ['made_on', 'id']), maybe('votes', ['recipe_id', 'user_id'])]); return { stock, plan: groceries && plan, groceries, ah, usuals, meals, books, inBook, diary, votes }; },
+      mealSave: async ({ id, ...x }) => { ok(id ? await sb.from('meals').update(x).eq('id', id) : await sb.from('meals').insert(x)); },
+      mealDrop: async id => { ok(await sb.from('meals').delete().eq('id', id)); },
+      bookSave: async ({ id, ...x }) => id ? (ok(await sb.from('books').update(x).eq('id', id)), id) : ok(await sb.from('books').insert(x).select('id').single()).id,
+      bookDrop: async id => { ok(await sb.from('books').delete().eq('id', id)); },
+      bookPut: async (book_id, ids, on) => { if (ids.length) ok(on ? await sb.from('book_recipes').upsert(ids.map(recipe_id => ({ book_id, recipe_id })), { ignoreDuplicates: true }) : await sb.from('book_recipes').delete().eq('book_id', book_id).in('recipe_id', ids)); },
+      diarySave: async ({ id, ...x }) => { ok(id ? await sb.from('diary').update(x).eq('id', id) : await sb.from('diary').insert(x)); },
+      diaryDrop: async id => { ok(await sb.from('diary').delete().eq('id', id)); },
+      vote: async (recipe_id, on) => { ok(on ? await sb.from('votes').upsert({ recipe_id, user_id: s.me }, { ignoreDuplicates: true }) : await sb.from('votes').delete().eq('recipe_id', recipe_id).eq('user_id', s.me)); },
+      votesClear: async ids => { if (ids.length) ok(await sb.from('votes').delete().in('recipe_id', ids)); },
       usualSave: async xs => { if (xs.length) ok(await sb.from('usuals').upsert(xs)); },
       usualDrop: async key => { ok(await sb.from('usuals').delete().eq('key', key)); },
       ahSave: async x => { ok(await sb.from('ah_products').upsert(x)); },
@@ -96,8 +115,8 @@
       remove: async id => { ok(await sb.from('recipes').delete().eq('id', id)); },
       rate: async (id, stars) => { ok(stars ? await sb.from('ratings').upsert({ recipe_id: id, user_id: s.me, stars }) : await sb.from('ratings').delete().eq('recipe_id', id).eq('user_id', s.me)); },
       learn: async xs => { if (xs.length) ok(await sb.from('ingredient_names').upsert(xs)); },
-      stockSave: async ({ id, en, nl, brand, grp, status, note, counts, swap }) => {
-        const x = Object.fromEntries(Object.entries({ en, nl, brand, grp, status, note, counts, swap }).filter(e => e[1] !== undefined));
+      stockSave: async ({ id, en, nl, brand, grp, status, note, counts, swap, frozen }) => {
+        const x = Object.fromEntries(Object.entries({ en, nl, brand, grp, status, note, counts, swap, frozen }).filter(e => e[1] !== undefined));
         const { data, error } = id ? await sb.from('stock').update(x).eq('id', id).select('id') : await sb.from('stock').insert(x).select('id');
         if (error && error.code === '23505') throw new Error('This name is already on the list.');
         if (!ok({ data, error }).length) throw new Error('This item was removed on the other phone.');

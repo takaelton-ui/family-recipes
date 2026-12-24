@@ -45,12 +45,13 @@
     const seed = Math.floor(day(now) / 864e5), mix = r => { let h = seed; for (const c of String(r.id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h / 4294967296; };
     const taken = new Set(), rows = [], pool = recipes.filter(r => r.category !== 'Ideas' && r.ingredients.length);
     const add = (key, title, points, why) => {
-      const xs = pool.filter(r => !taken.has(r.id)).map(r => [r, points(r)]).filter(x => x[1] > 0).map(([r, p]) => [r, p + (o.photo(r) ? 1.5 : 0) + (o.score(r) || 0) / 2.5 + mix(r) * 2.5]).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]);
+      const xs = pool.filter(r => !taken.has(r.id) && !(o.recent && o.recent(r))).map(r => [r, points(r)]).filter(x => x[1] > 0).map(([r, p]) => [r, p + (o.photo(r) ? 1.5 : 0) + (o.score(r) || 0) / 2.5 + mix(r) * 2.5]).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]);
       if (xs.length < 3) return; xs.forEach(r => taken.add(r.id)); rows.push({ key, title, why, recipes: xs });
     };
     const [k, t] = occasion(now); add(k, t, RULES[k]);
     const fresh = FRESH[now.getMonth()], named = {}; add('season', 'In season now', r => { const u = o.uses(r).filter(x => fresh.includes(x)); u.forEach(x => { named[x] = 1; }); return u.length * 2; }, '');
     const s = rows.find(x => x.key === 'season'); if (s) s.why = fresh.filter(x => s.recipes.some(r => o.uses(r).includes(x))).slice(0, 4).join(', ');
+    if (o.frozen) add('freezer', 'With what is in the freezer', r => ['Sauce', 'Drink'].includes(r.category) ? 0 : o.frozen(r) * 4);
     if (o.lacks && now.getDate() >= 22) add('cupboard', 'End of the month: from our own cupboard', r => { const n = o.lacks(r); return n <= 4 && r.category !== 'Sauce' ? 6 - n : 0; }, 'Few things to buy');
     const w = now.getDay(), m = meal(now), late = m === 'dinner' && w > 0 && w < 6;
     if (w === 0 || w === 6) add('weekend', 'Time to cook this weekend', RULES.weekend);
