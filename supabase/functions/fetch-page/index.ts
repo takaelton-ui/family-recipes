@@ -34,7 +34,7 @@ async function limited(r: Response, max: number) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return reply(405, { error: "Use POST." });
-  const who = await fetch(Deno.env.get("SUPABASE_URL") + "/rest/v1/members?select=user_id&limit=1", { headers: { Authorization: req.headers.get("Authorization") ?? "", apikey: Deno.env.get("SUPABASE_ANON_KEY")! } });
+  const who = await fetch(Deno.env.get("SUPABASE_URL") + "/rest/v1/members?select=user_id&limit=1", { headers: { Authorization: req.headers.get("Authorization") ?? "", apikey: req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "" } });
   if (!who.ok || !(await who.json()).length) return reply(403, { error: "Only family members can do this." });
   try {
     const { url } = await req.json();
