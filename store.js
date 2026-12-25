@@ -35,13 +35,13 @@
     const st = (en, nl, brand, grp, status, counts, swap) => ({ id: 's' + ++n, en, nl, brand, grp, status, counts: counts || en.toLowerCase(), swap: swap || '', note: '' });
     let stock = [st('Olive oil', 'Olijfolie', '', 'Oils and vinegar', 'low'), st('Dried thyme', 'Gedroogde tijm', '', 'Spices and seasoning', 'in', '', 'thyme'), st('Ground cumin', 'Gemalen komijn', '', 'Spices and seasoning', 'in', 'cumin'), st('Cinnamon', 'Kaneel', '', 'Spices and seasoning', 'in'), st('Flour', 'Bloem', '', 'Baking', 'in'), st('Raw cane sugar', 'Ruwe rietsuiker', '', 'Baking', 'in', 'cane sugar', 'sugar'), st('Mustard', 'Mosterd', '', 'Sauces and spreads', 'out'), st('Vegetable stock cubes', 'Groentebouillon', '', 'Spices and seasoning', 'in', 'stock cubes'), st('Red lentils', 'Rode linzen', '', 'Grains and pasta', 'in'), st('Onions', 'Uien', '', 'Vegetables', 'in')];
     let plan = [{ recipe_id: 'd4', servings: 6 }], groceries = [], usuals = [{ key: 'milk', en: 'Milk', nl: 'Melk', grp: 'Dairy and eggs', times: 8, last_bought: '2026-12-20' }, { key: 'olive oil', en: 'Olive oil', nl: 'Olijfolie', grp: 'Oils and vinegar', times: 3, last_bought: '2026-12-12' }, { key: 'kitchen roll', en: 'Kitchen roll', nl: 'Keukenpapier', grp: 'Other', times: 3, last_bought: '2026-12-12' }], ah = [{ key: 'butter', product_id: 193236, name: 'AH Roomboter ongezouten, 250 g' }, { key: 'olive oil', product_id: 48897, name: 'AH Olijfolie extra vierge, 0,5 l' }];
-    let meals = [], books = [], inBook = [], diary = [], foods = [], shops = [], nutrition = [{ recipe_id: 'd1', kcal: 1900, protein: 72, carbs: 240, sugar: 38, fat: 68, saturated: 22, fibre: 30, salt: 6, source: 'ai', mark: '' }], votes = [{ recipe_id: 'd2', user_id: 'b' }, { recipe_id: 'd3', user_id: 'b' }];
+    let buyAt = [], meals = [], books = [], inBook = [], diary = [], foods = [], shops = [], nutrition = [{ recipe_id: 'd1', kcal: 1900, protein: 72, carbs: 240, sugar: 38, fat: 68, saturated: 22, fibre: 30, salt: 6, source: 'ai', mark: '' }], votes = [{ recipe_id: 'd2', user_id: 'b' }, { recipe_id: 'd3', user_id: 'b' }];
     const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
     return {
       oven: async b => b.do === 'state' ? { linked: true, name: 'Example oven', online: true, remote: true, start: false, door: 'Closed', is: 'Ready', now: 21, running: null } : { sent: true, started: !!b.start, timed: true, stopped: true },
       demo: true, saved: async () => null, watch: () => {}, sync: async () => {}, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
-      load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }),
-      loadLists: async () => copy({ stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }),
+      load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition, buyAt }),
+      loadLists: async () => copy({ stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition, buyAt }),
       mealSave: async x => { const o = x.id && meals.find(y => y.id === x.id); if (o) Object.assign(o, x); else meals.push({ recipe_id: null, title: '', servings: 1, created_at: new Date().toISOString(), ...x, id: 'm' + ++n }); },
       mealDrop: async id => { meals = meals.filter(x => x.id !== id); },
       bookSave: async x => { const o = x.id && books.find(y => y.id === x.id); if (o) { Object.assign(o, x); return o.id; } books.push({ kind: 'book', guests: null, serve_at: null, ...x, id: 'b' + ++n }); return 'b' + n; },
@@ -56,7 +56,8 @@
       votesClear: async ids => { votes = votes.filter(x => !ids.includes(x.recipe_id)); },
       usualSave: async xs => { for (const x of xs) usuals = usuals.filter(y => y.key !== x.key).concat(x); },
       usualDrop: async key => { usuals = usuals.filter(y => y.key !== key); },
-      ahSave: async x => { ah = ah.filter(y => y.key !== x.key).concat(x); },
+      ahSave: async xs => { for (const x of [].concat(xs)) ah = ah.filter(y => y.key !== x.key).concat(x); },
+      buySave: async xs => { for (const x of xs) buyAt = buyAt.filter(y => y.key !== x.key).concat(x); },
       ahDrop: async key => { ah = ah.filter(y => y.key !== key); },
       save: async (r, id) => {
         if (id) { const x = recipes.find(y => y.id === id); Object.assign(x, copy(pick(r))); return id; }
@@ -88,7 +89,7 @@
       }
     }
     const maybe = (table, order) => all(table, order).catch(e => { if (/update from Claude/.test(e.message)) return null; throw e; }); // null: the table is not there yet
-    async function fetchLists() { const [stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key']), maybe('meals', ['day', 'created_at']), maybe('books', ['name', 'id']), maybe('book_recipes', ['book_id', 'created_at']), maybe('diary', ['made_on', 'id']), maybe('votes', ['recipe_id', 'user_id']), maybe('ingredient_photos', ['key']), maybe('shop_links', ['key', 'created_at']), maybe('nutrition', ['recipe_id'])]); return { stock, plan: groceries && plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }; }
+    async function fetchLists() { const [stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition, buyAt] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key']), maybe('meals', ['day', 'created_at']), maybe('books', ['name', 'id']), maybe('book_recipes', ['book_id', 'created_at']), maybe('diary', ['made_on', 'id']), maybe('votes', ['recipe_id', 'user_id']), maybe('ingredient_photos', ['key']), maybe('shop_links', ['key', 'created_at']), maybe('nutrition', ['recipe_id']), maybe('buy_at', ['key'])]); return { stock, plan: groceries && plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition, buyAt }; }
     // ---------- without internet ----------
     // Changes to the grocery list wait here until they have arrived, in order.
     let ops = [], chain = Promise.resolve(), last = null; try { ops = JSON.parse(localStorage.getItem('recipes-waiting')) || []; } catch (e) { /* no storage */ }
@@ -146,6 +147,7 @@
       usualSave: async xs => { if (xs.length) ok(await sb.from('usuals').upsert(xs)); },
       usualDrop: async key => { ok(await sb.from('usuals').delete().eq('key', key)); },
       ahSave: async x => { ok(await sb.from('ah_products').upsert(x)); },
+      buySave: async xs => { if (xs.length) ok(await sb.from('buy_at').upsert(xs)); },
       ahDrop: async key => { ok(await sb.from('ah_products').delete().eq('key', key)); },
       planSave: async (recipe_id, servings) => { ok(await sb.from('plan').upsert({ recipe_id, servings })); },
       planDrop: async ids => { if (ids.length) ok(await sb.from('plan').delete().in('recipe_id', ids)); },

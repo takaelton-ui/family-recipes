@@ -12,6 +12,7 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `app.js` and `style.css` hold the screens
 - `supabase/003_stock.sql` adds the list of what is at home, with a status per product
 - `supabase/011_nutrition.sql` keeps the nutrition of each recipe
+- `supabase/016_where_to_buy.sql` keeps, per ingredient, whether it is bought at Albert Heijn or somewhere else (`shopping.js`)
 - `supabase/015_ai_usage.sql` counts what the two AI functions use, for the row Google AI on the home page (only for the admin). New prices of Google are new lines in `public.ai_prices`
 - `supabase/014_shared_labels.sql` shares labels between phones (used by home-label-printer) and turns on live updates of the grocery list
 - `offline.js` and `sw.js` keep the apps and the last data on the device. `home-label-printer/sw.js` is the same file with other PAGES
