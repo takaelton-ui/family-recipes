@@ -20,8 +20,8 @@
   // A link that opens the label printer with these labels ready to check: [{ a: name, b: extra line, place, qr }]
   const label = rows => '/home-label-printer/#labels=' + btoa(unescape(encodeURIComponent(JSON.stringify(rows)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const ICON = '<svg class="i" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>';
-  const LOOK = '/family-recipes/look/', GOLD = ['recipes', 'library', 'labels', 'ledger'];
-  const gem = (id, name) => GOLD.includes(id) || id === 'front' ? `<img src="${LOOK}gold-${id === 'front' ? 'home' : id}.png?v=bac5ce" alt="" width="96" height="96">` : `<i aria-hidden="true">${[...name][0] === '&' ? '?' : [...name][0] || '?'}</i>`;
+  const LOOK = '/family-recipes/look/', GOLD = ['recipes', 'library', 'labels', 'ledger', 'office'];
+  const gem = (id, name) => GOLD.includes(id) || id === 'front' ? `<img src="${LOOK}gold-${id === 'front' ? 'home' : id}.png?v=a80410" alt="" width="96" height="96">` : `<i aria-hidden="true">${[...name][0] === '&' ? '?' : [...name][0] || '?'}</i>`;
   const CSS = `:host{all:initial;position:fixed;inset:0;z-index:2147483000;color-scheme:dark}*{box-sizing:border-box}
 .pg{position:absolute;inset:0;overflow:auto;background:radial-gradient(130% 70% at 100% 0%,#5e1226 0%,#1a060c 55%,#0b0b0d 100%);color:#fff;font:400 17px/1.45 Figtree,system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;padding:calc(16px + env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) calc(26px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));animation:drop .75s cubic-bezier(.76,0,.18,1)}
 button{display:flex;align-items:center;gap:12px;align-self:flex-start;min-height:52px;padding:0 14px 0 4px;border:0;background:none;color:inherit;font:600 17px Figtree,system-ui,sans-serif;cursor:pointer}
@@ -34,7 +34,7 @@ a.who{align-self:flex-start;min-height:52px;font-weight:500;text-decoration:unde
 @media(max-height:640px){a img{width:70px;height:70px}a i{width:52px;height:52px;margin:9px}main{justify-content:flex-start}}
 @keyframes drop{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}@keyframes item{from{transform:translateY(60px);opacity:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`;
-  const SHORT = { recipes: 'Recipes', library: 'Library', labels: 'Labels', ledger: 'Ledger' };
+  const SHORT = { recipes: 'Recipes', library: 'Library', labels: 'Labels', ledger: 'Ledger', office: 'Office' };
   function open(here) {
     if (document.querySelector('family-apps')) return;
     const host = document.createElement('family-apps'), was = document.activeElement, r = host.attachShadow({ mode: 'open' });

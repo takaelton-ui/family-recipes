@@ -328,14 +328,14 @@ function drawAdd() {
 // One card per step: front, back, check.
 function guide() {
   if (ui.kind === 'thesis') return guideThesis(); if (ui.kind === 'game') return does.tray({});
-  const files = [], own = books.filter(b => String(b.cover).startsWith('photo:') && pic(b))[0], haze = LOOK + 'table.jpg?v=bac5ce';
+  const files = [], own = books.filter(b => String(b.cover).startsWith('photo:') && pic(b))[0], haze = LOOK + 'table.jpg?v=a80410';
   const shots = [{title: 'Photograph the front', whole: true, img: own ? S.coverLink(own.cover) : '', sample: true, todo: ['Lay it flat, near a window', 'Fill the frame with the cover', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[0] = f; }}},
     {title: 'Photograph the back', whole: true, img: '', todo: ['Turn the book over', 'Hold your phone straight above it', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[1] = f; }}, skip: 'Go on without the back'},
     {title: 'Check and save', img: haze, todo: ['Wait while the photos are read, up to a minute', 'Check the title and the author', 'Choose the shelf, then tap Add'], next: 'Read my photos'}];
   Steps.open({name: 'Add a book', haze, steps: shots, done: () => { const f = files.filter(Boolean); if (f.length) readPhotos(f); }});
 }
 function guideThesis() {
-  const files = [], haze = LOOK + 'table.jpg?v=bac5ce';
+  const files = [], haze = LOOK + 'table.jpg?v=a80410';
   Steps.open({name: 'Add a thesis', haze, steps: [
     {title: 'Photograph the front', whole: true, todo: ['Lay it flat, near a window', 'Get all four corners in the picture', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[0] = f; }}},
     {title: 'Photograph one page inside', whole: true, todo: ['Find the page with the DOI or ISBN, often one of the first pages', 'No such page? Take the title page', 'Hold your phone straight above it'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[1] = f; }}, skip: 'Go on without it'},
