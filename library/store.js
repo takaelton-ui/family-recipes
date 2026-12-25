@@ -62,8 +62,8 @@ window.LibraryStore = (function () {
   }
   const Off = window.Offline;
   const s = {
-    me: null, older: false, noReviews: false, noTheses: false, noGames: false, offline: false,
-    saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; s.noGames = x.d.noGames !== false; Object.assign(links, x.links); return x.d; },
+    me: null, older: false, noReviews: false, noTheses: false, noGames: false, noQuotes: false, offline: false,
+    saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; s.noGames = x.d.noGames !== false; s.noQuotes = x.d.noQuotes !== false; Object.assign(links, x.links); return x.d; },
     session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
     signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
     signOut: async () => { await Off.clear(); ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
@@ -74,14 +74,15 @@ window.LibraryStore = (function () {
     fetch: async () => {
       const who = await sb.rpc('library_people'), members = who.error ? /library_people/.test(who.error.message) ? await all('members', ['sort', 'user_id']) : ok(who) : who.data;
       if (!members.some(m => m.user_id === s.me)) return { people: [], shelves: [], books: [], authors: {} };
-      const [shelves, items, marks, authors, rounds] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; }), all('library_rounds', ['day', 'id']).catch(e => { if (e.need) return null; throw e; })]);
+      const [shelves, items, marks, authors, rounds, quotes] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; }), all('library_rounds', ['day', 'id']).catch(e => { if (e.need) return null; throw e; }), all('library_quotes', ['at', 'id']).catch(e => { if (e.need) return null; throw e; })]);
+      s.noQuotes = !quotes; // library-highlights.sql has not been run yet
       s.noReviews = items.length > 0 && !('reviews' in items[0]); // library-reviews.sql has not been run yet
       s.noTheses = items.length > 0 && !('thesis' in items[0]); // library-theses.sql has not been run yet
       s.noGames = !rounds || (items.length > 0 && !('game' in items[0])); // library-games.sql has not been run yet
       s.older = !authors; // the database update for summaries and authors has not been run yet
       await sign(items.filter(x => !x.removed_at).map(x => x.cover_url));
       const by = {}; for (const m of marks) (by[m.item_id] ||= {})[m.user_id] = { s: m.status, r: m.stars };
-      return { people: members.map(m => ({ id: m.user_id, name: m.name })), shelves: shelves.filter(x => !x.removed_at).map(x => ({ id: x.id, name: x.name })), books: items.filter(x => !x.removed_at).map(x => item(x, by)), authors: Object.fromEntries((authors || []).map(a => [a.name, { about: a.about, from: a.about_from, url: a.about_url }])), rounds: (rounds || []).filter(r => !r.removed_at).map(r => ({ id: r.id, item: r.item_id, unit: r.unit, name: r.name, day: r.day, who: r.who || [], note: r.note, at: r.at })), noGames: s.noGames };
+      return { people: members.map(m => ({ id: m.user_id, name: m.name })), shelves: shelves.filter(x => !x.removed_at).map(x => ({ id: x.id, name: x.name })), books: items.filter(x => !x.removed_at).map(x => item(x, by)), authors: Object.fromEntries((authors || []).map(a => [a.name, { about: a.about, from: a.about_from, url: a.about_url }])), noQuotes: s.noQuotes, quotes: (quotes || []).filter(q => !q.removed_at).map(q => ({ id: q.id, item: q.item_id, text: q.quote, page: q.page, note: q.note, by: q.by_id || '', at: q.at })), rounds: (rounds || []).filter(r => !r.removed_at).map(r => ({ id: r.id, item: r.item_id, unit: r.unit, name: r.name, day: r.day, who: r.who || [], note: r.note, at: r.at })), noGames: s.noGames };
     },
     add: async xs => { for (let i = 0; i < xs.length; i += 200) ok(await sb.from('library_items').upsert(xs.slice(i, i + 200).map(x => ({ id: x.id, ...row(x) })))); },
     change: async (id, x) => { if (!ok(await sb.from('library_items').update(row(x)).eq('id', id).select('id')).length) throw new Error('This item is no longer there.'); },
@@ -107,6 +108,10 @@ window.LibraryStore = (function () {
     readThesis: async images => { try { return (await ask({ thesis: images }))[0] || {}; } catch (e) { if (!/cannot be read. Try another/.test(e.message)) throw e; s.oldReader = true; const x = (await ask({ images })).filter(x => x.kind !== 'game'), one = x[0] || {}; for (const y of x) for (const k in y) one[k] ||= y[k]; return one; } },
     addRound: async r => { ok(await sb.from('library_rounds').upsert({ id: r.id, item_id: r.item, unit: r.unit || '', name: r.name, day: r.day, who: r.who, note: r.note || '' })); },
     hideRound: async (id, on) => { ok(await sb.from('library_rounds').update({ removed_at: on ? new Date().toISOString() : null }).eq('id', id)); },
+    readPage: async images => (await ask({ page: images })).map(p => ({ page: String(p.page || ''), text: String(p.text || ''), marked: Array.isArray(p.marked) ? p.marked.map(String) : [] })),
+    addQuote: async q => { ok(await sb.from('library_quotes').upsert({ id: q.id, item_id: q.item, quote: q.text, page: q.page || '', note: q.note || '', by_id: s.me })); },
+    changeQuote: async q => { ok(await sb.from('library_quotes').update({ quote: q.text, page: q.page || '', note: q.note || '' }).eq('id', q.id)); },
+    hideQuote: async (id, on) => { ok(await sb.from('library_quotes').update({ removed_at: on ? new Date().toISOString() : null }).eq('id', id)); },
     // The new photo reader knows game boxes. The older one reads at least the name, players and age.
     readBox: async images => { if (images.length > 4) { try { return (await ask({ box: images }))[0] || {}; } catch (e) { if (!/cannot be read. Try another/.test(e.message)) throw e; images = await four(images); } } try { return (await ask({ box: images }))[0] || {}; } catch (e) { if (!/cannot be read. Try another/.test(e.message)) throw e; s.oldReader = true; const l = (await ask({ images })).filter(x => x.kind === 'game'), one = l[0] || {}; for (const y of l) for (const k in y) one[k] ||= y[k]; return { title: one.title, publisher: one.publisher, minP: one.minP, maxP: one.maxP, mins: one.mins, age: one.age, summary: one.summary }; } },
     findThesis: async x => { try { return (await ask({ findThesis: x }, true)); } catch (e) { if (/cannot be read. Try another/.test(e.message)) { s.oldReader = true; return {}; } return { why: e.message }; } },

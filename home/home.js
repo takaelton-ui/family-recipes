@@ -42,7 +42,26 @@
     const n0 = Math.floor(Date.now() / 864e5), mine = items.filter(x => !x.removed_at && !x.wish && x.kind !== 'game' && x.cover_url).sort((a, b) => String(b.cover_url).startsWith('photo:') - String(a.cover_url).startsWith('photo:')), own = mine.filter(x => x.cover_url.startsWith('photo:')), from = own.length > 2 ? own : mine, three = from.length > 2 ? [0, 1, 2].map(i => from[(n0 * 3 + i) % from.length]) : from;
     let url = {}; try { url = (await window.Photos.links(sb, three.filter(x => x.cover_url.startsWith('photo:')).map(x => x.cover_url.slice(6)))).out; } catch (e) { console.error(e); }
     const covers = [...new Set(three)].map(x => x.cover_url.startsWith('photo:') ? url[x.cover_url.slice(6)] : /^https:\/\/(books\.google\.com|covers\.openlibrary\.org)\//.test(x.cover_url) ? x.cover_url : '').filter(Boolean);
-    return { covers, items: items.filter(x => !x.removed_at), shelves: shelves.filter(x => !x.removed_at), night: n.error ? null : n.data };
+    const picks = await choose(items.filter(x => !x.removed_at)).catch(e => { console.error(e); return []; });
+    return { picks, covers, items: items.filter(x => !x.removed_at), shelves: shelves.filter(x => !x.removed_at), night: n.error ? null : n.data };
+  }
+  // Something from our own shelves every day. A highlight comes back after 1, 3, 7, 16… days, because that is how it stays in your head; on other days it is a book you have not read, or an older highlight.
+  const AGAIN = [1, 3, 7, 16, 35, 80, 180, 365, 730];
+  async function choose(items) {
+    const [q0, m0] = await Promise.all([sb.from('library_quotes').select('*').order('id'), sb.from('library_marks').select('item_id,status').eq('user_id', uid)]); // an error: the database update has not run yet
+    const t0 = new Date(today() + 'T12:00'), n = Math.round(t0 / 864e5), of = id => items.find(x => x.id === id), mix = id => { let x = n; for (const ch of String(id)) x = Math.imul(x ^ ch.charCodeAt(0), 16777619) >>> 0; return x; }, by = (a, b) => mix(a.id) - mix(b.id);
+    const age = r => { const d = new Date(r.at); d.setHours(12, 0, 0, 0); return Math.round((t0 - d) / 864e5); }, qs = (q0.error ? [] : q0.data).filter(r => !r.removed_at && of(r.item_id) && age(r) > 0).sort(by), due = qs.filter(r => AGAIN.includes(age(r))), rest = qs.filter(r => !due.includes(r));
+    const seen = new Set((m0.error ? [] : m0.data).filter(x => x.status).map(x => x.item_id)), free = items.filter(x => x.kind !== 'game' && !x.wish && !x.loan && !seen.has(x.id)).sort(by), nice = free.filter(x => x.cover_url), bs = (nice.length > 4 ? nice : free).slice(0, 5);
+    const list = [...due.slice(0, 3)], a = rest.slice(0, 4), b = bs.slice(); if (n % 2 && a.length) list.push(a.shift()); while (a.length || b.length) { if (b.length) list.push(b.shift()); if (a.length) list.push(a.shift()); }
+    if (!list.length) return []; const ids = [...new Set(list.map(x => x.item_id || x.id))], text = ok(await sb.from('library_items').select('id,summary').in('id', ids)), mine = ids.map(of).filter(x => String(x.cover_url).startsWith('photo:'));
+    let url = {}; try { if (mine.length) url = (await window.Photos.links(sb, mine.map(x => x.cover_url.slice(6)))).out; } catch (e) { console.error(e); }
+    return list.map(x => { const b = of(x.item_id || x.id), c = String(b.cover_url || ''); return { id: b.id, title: b.title, authors: b.authors, cover: c.startsWith('photo:') ? url[c.slice(6)] || '' : /^https:\/\/(books\.google\.com|covers\.openlibrary\.org)\//.test(c) ? c : '', ...(x.quote ? { quote: x.quote, page: x.page, note: x.note } : { about: brief(text.find(y => y.id === b.id)?.summary) }) }; });
+  }
+  const brief = (s, n = 190) => { s = String(s || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const cut = s.slice(0, n), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? ')); return end > 80 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')).replace(/[,;:]$/, '') + '…'; };
+  let shown = 0;
+  function pick() {
+    const l = L?.picks || []; if (!l.length) return ''; const p = l[shown % l.length], href = h(LIB + 'item=' + p.id + (p.quote ? '&at=highlights' : ''));
+    return `<div id="pick"><h3>${p.quote ? 'Worth remembering' : 'Today\u2019s book'}</h3><a class="${p.quote ? 'say' : 'bk'}" href="${href}">${p.quote ? `<q>${h(brief(p.quote, 420))}</q><span class="src">${p.cover ? `<img src="${h(p.cover)}" alt="">` : ''}<span><b>${h(p.title)}</b><span class="soft">${h([p.authors, p.page && 'page ' + p.page].filter(Boolean).join(', '))}</span></span></span>` : `${p.cover ? `<img src="${h(p.cover)}" alt="">` : ''}<span><b>${h(p.title)}</b><span class="soft">${h(p.authors)}</span>${p.about ? `<span class="ab">${h(p.about)}</span>` : ''}</span>`}</a>${l.length > 1 ? '<button id="other">Show another</button>' : ''}</div>`;
   }
   async function load() {
     const n = ++turn, m = await sb.rpc('my_apps'); if (m.error) throw new Error(m.error.message);
@@ -75,7 +94,7 @@
       const games = L.items.filter(x => x.kind === 'game' && !x.wish).sort((a, b) => a.title.localeCompare(b.title)), g = L.night && games.find(x => x.id === L.night[0]?.item_id);
       if (games.length && L.night) rows += `<div class="row pick">${ICO.game}<span><b>${g ? h(g.title) : 'Choose a game for tonight'}</b>${g ? `<span class="soft">${h(['Game tonight', play(g)].filter(Boolean).join(', '))}</span>` : ''}</span>${ICO.go}<select id="night" aria-label="Game for tonight"><option value="">No game</option>${games.map(x => `<option value="${h(x.id)}"${x === g ? ' selected' : ''}>${h(x.title)}${play(x) ? ' (' + h(play(x)) + ')' : ''}</option>`).join('')}</select></div>`;
     }
-    return out + (rows ? `<div class="rows">${rows}</div>` : '');
+    return out + (rows ? `<div class="rows">${rows}</div>` : '') + pick();
   }
 
   // ---------- the covers ----------
@@ -197,9 +216,10 @@
   app.addEventListener('change', async e => { if (e.target.id !== 'night') return; const id = e.target.value, was = L.night; L.night = id ? [{ day: today(), item_id: id }] : []; draw(); const r = id ? await sb.from('game_nights').upsert({ day: today(), item_id: id }) : await sb.from('game_nights').delete().eq('day', today()); if (r.error) { L.night = was; draw(); $('#today .wrap').insertAdjacentHTML('beforeend', '<p class="warn" role="alert">The game was not saved. Try again.</p>'); } });
   app.addEventListener('click', async e => {
     const m = e.target.closest('[data-more]'); if (m) { opened.add(m.dataset.more); return list(); }
-    if (e.target.closest('#aiopen')) return aiShow(); if (e.target.closest('#menu')) return window.FamilyApps.open('front'); if (e.target.closest('#find')) return seek(); if (e.target.closest('[data-close]')) return shut();
+    if (e.target.closest('#other')) { shown++; $('#pick').outerHTML = pick(); $('#other').focus({ preventScroll: true }); return; } if (e.target.closest('#aiopen')) return aiShow(); if (e.target.closest('#menu')) return window.FamilyApps.open('front'); if (e.target.closest('#find')) return seek(); if (e.target.closest('[data-close]')) return shut();
     if (e.target.id === 'out') { await window.Offline.clear(); await sb.auth.signOut({ scope: 'local' }).catch(() => {}); window.FamilyApps.forget(); try { sessionStorage.removeItem('family-q'); } catch { /* no storage */ } location.reload(); }
   });
+  addEventListener('error', e => { if (e.target.tagName === 'IMG' && e.target.closest('#pick')) e.target.remove(); }, true); // no empty place for a cover that does not load
   addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); aiShut(); } });
   let uid = null;
   function login(msg) {

@@ -33,7 +33,7 @@ const hash = s => { let n = 7; for (const c of String(s)) n = (n * 31 + c.codePo
 const cloth = b => { const [c, k] = CLOTH[hash(words(b.series || b.title)) % CLOTH.length], n = hash(words(b.title) + 'x'); return `--c:${c};--k:${k};--sf:${n % 2 ? '&quot;Bodoni Moda&quot;,serif' : '&quot;Figtree&quot;,sans-serif'}`; };
 const size = b => { const n = hash(words(b.title) + 'size'), long = b.title.length > 17; return `--w:${long ? 50 + n % 9 : 32 + n % 13}px;--t:${(long ? 172 : 150) + (n >> 5) % 32}px`; };
 
-let ready = false, dead = '', G = null;                     // G: games inside a box, pieces and scores (games.js)
+let ready = false, dead = '', Q = null, G = null;                     // G: games inside a box, pieces and scores (games.js)
 let books = [], home = {people: [], shelves: []}, all = false, busy = null, lending = false;
 let ui = {kind: 'book', tab: 'library', q: '', look: 'spines', group: 'shelf', open: false, f: {}};
 try { const l = localStorage.getItem('library-look'); if (['spines', 'covers', 'list'].includes(l)) ui.look = l; } catch { /* no storage */ }
@@ -159,7 +159,7 @@ function drawHome() {
   <div class="wrap">${lib ? `<div class="kinds">${Object.entries(NAMES).map(([k, t]) => `<button data-a="kind" data-v="${k}" aria-pressed="${ui.kind === k}">${t}</button>`).join('')}</div>` : ''}
   <div class="search">${ico.find}<input id="q" type="search" value="${h(ui.q)}" placeholder="${lib && ui.kind === 'game' ? 'Game or shelf…' : lib && ui.kind === 'thesis' ? 'Title, author, topic…' : 'Title, author, shelf…'}" aria-label="Search the library" autocomplete="off"></div><p id="count" role="status"></p></div></header>
   <main class="wrap">${lib && ready && partial().length ? `<button class="tofix" data-a="missing"><span><b>${partial().length}</b> incomplete</span><span class="soft">${ui.kind === 'game' ? 'Cover, players, time…' : 'Cover, pages, year…'}</span>${I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button>` : ''}${lib ? `<div class="tools"><button data-a="look" data-v="spines" aria-pressed="${ui.look === 'spines'}">Shelves</button><button data-a="look" data-v="covers" aria-pressed="${ui.look === 'covers'}">Covers</button><button data-a="look" data-v="list" aria-pressed="${ui.look === 'list'}">List</button>${ui.kind === 'game' ? '' : `<select id="group" aria-label="Group by">${opts(GROUPS[ui.kind], groupBy())}</select><button data-a="filters" aria-expanded="${ui.open}" aria-pressed="${n > 0}">Filter${n ? ` (${n})` : ''}</button>`}${n ? '<button data-a="clear">Clear</button>' : ''}</div>
-  ${ui.kind === 'game' && ready ? G.strip() : ''}${ui.kind === 'game' ? `<div class="filters">${sel('g1', 'players', 'Players', [1, 2, 3, 4, 5, 6, 7, 8, 10].map(x => [String(x), x === 1 ? '1 player' : x + ' players']))}${sel('g2', 'time', 'Time', [['20', 'Up to 20 min'], ['45', 'Up to 45 min'], ['60', 'Up to 1 hour'], ['120', 'Up to 2 hours']])}${sel('g3', 'age', 'Youngest player', [4, 6, 8, 10, 12, 14].map(x => [String(x), 'Age ' + x]))}${G.filters(ui.f)}</div>` : ui.open ? `<div class="filters">${sel('f1', 'read', 'Reading', people().flatMap(p => [['reading:' + p.id, p.name + ' is reading'], ['read:' + p.id, p.name + ' has read'], ['un:' + p.id, p.name + ' has not read']]))}${ui.kind === 'thesis' ? sel('f2', 'uni', 'University', [...new Set(books.filter(isThesis).map(b => b.thesis?.uni).filter(Boolean))].sort()) : sel('f2', 'genre', 'Genre', uniq('genre'))}${sel('f3', 'language', 'Language', uniq('language'))}${sel('f4', 'owner', 'Belongs to', people().map(p => [p.id, p.name]))}</div>` : ''}` : ''}<div id="results"></div></main>
+  ${lib && ready && ui.kind !== 'game' ? Q.strip() : ''}${ui.kind === 'game' && ready ? G.strip() : ''}${ui.kind === 'game' ? `<div class="filters">${sel('g1', 'players', 'Players', [1, 2, 3, 4, 5, 6, 7, 8, 10].map(x => [String(x), x === 1 ? '1 player' : x + ' players']))}${sel('g2', 'time', 'Time', [['20', 'Up to 20 min'], ['45', 'Up to 45 min'], ['60', 'Up to 1 hour'], ['120', 'Up to 2 hours']])}${sel('g3', 'age', 'Youngest player', [4, 6, 8, 10, 12, 14].map(x => [String(x), 'Age ' + x]))}${G.filters(ui.f)}</div>` : ui.open ? `<div class="filters">${sel('f1', 'read', 'Reading', people().flatMap(p => [['reading:' + p.id, p.name + ' is reading'], ['read:' + p.id, p.name + ' has read'], ['un:' + p.id, p.name + ' has not read']]))}${ui.kind === 'thesis' ? sel('f2', 'uni', 'University', [...new Set(books.filter(isThesis).map(b => b.thesis?.uni).filter(Boolean))].sort()) : sel('f2', 'genre', 'Genre', uniq('genre'))}${sel('f3', 'language', 'Language', uniq('language'))}${sel('f4', 'owner', 'Belongs to', people().map(p => [p.id, p.name]))}</div>` : ''}` : ''}<div id="results"></div></main>
   <nav class="tabs"><div>${[['library','Library','shelf'],['lent','Lent out','lent'],['wish','Wish list','wish']].map(([k, t, i]) => `<button data-a="tab" data-v="${k}"${ui.tab === k ? ' aria-current="page"' : ''}>${ico[i]}${t}</button>`).join('')}<button class="fab" data-a="add">${ico.plus}Add</button></div></nav>`;
   results(); flowStart();
 }
@@ -181,6 +181,7 @@ function drawBook(id) {
   ${g ? G.section(b) : ''}
   ${b.notes ? `<p class="notes panel">${h(b.notes)}</p>` : ''}
   ${b.summary ? `<section><h2 style="margin-bottom:8px">${t ? 'Abstract' : `About the ${noun(b)}`}</h2><p class="notes">${h(b.summary)}</p>${b.summaryFrom ? `<p class="soft">${h(SAID[b.summaryFrom] || b.summaryFrom)}</p>` : ''}</section>` : ''}
+  ${g ? '' : Q.section(b)}
   ${b.reviews ? `<section><h2 style="margin-bottom:8px">Reviews</h2><p class="notes">${h(b.reviews)}</p><p class="soft">From the back cover</p></section>` : ''}
   ${writers(b).map((w, i) => { const a = t ? null : home.authors?.[w], n = books.filter(x => x.id !== b.id && writers(x).includes(w)).length; return a?.about || n ? `<section><h2 style="margin-bottom:8px">${h(w)}</h2>${a?.about ? `<p class="notes">${h(a.about)}</p><p class="soft">${a.url ? `<a href="${h(a.url)}" target="_blank" rel="noopener">${h(a.from)}</a>` : h(SAID[a.from] || a.from)}</p>` : ''}<div style="display:flex;flex-wrap:wrap;gap:0 22px">${n ? `<button class="link" data-a="more" data-i="${i}">${n} more by this author</button>` : ''}${a?.about ? `<button class="link" data-a="wrong" data-i="${i}">Not the right person</button>` : ''}</div></section>` : ''; }).join('')}
   <section><h2 style="margin-bottom:12px">${g ? 'What we think of it' : 'Who has read it'}</h2>${people().map(p => { const r = b.readers?.[p.id] || {}, me = p.id === S.me, st = {reading: 'Reading', read: 'Read'}[r.s] || 'Not read';
@@ -564,28 +565,29 @@ async function findCovers() {
 }
 async function csv() {
   const q = v => { v = String(v ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-  const rows = [['Kind','Title','Author','Series','Number','Shelf','Belongs to','Genre','Language','Publisher','Year','Pages','ISBN','Fewest players','Most players','Minutes','Age','Times played','Type','Games inside','Pieces missing','Wish list','Lent to','Lent on','Due back','Summary','Reviews','Notes','University','Group','Supervisors','Defended','DOI','Full text','Field','Topics','How we know the author', ...people().flatMap(p => [p.name + ' status', p.name + ' stars'])]];
-  for (const b of books.slice().sort(order)) rows.push([isThesis(b) ? 'PhD thesis' : isGame(b) ? 'Game' : 'Book', b.title, b.authors, b.series, b.seriesNo, shelfName(b.shelf), nameOf(b.owner), b.genre, b.language, b.publisher, b.year, b.pages || '', b.isbn, b.minP || '', b.maxP || '', b.mins || '', b.age || '', (b.played?.length || 0) + (isGame(b) ? G.rounds(b).length : 0) || '', b.game?.type || '', G.inside(b).map(u => u.name).join(', '), G.pieces(b).filter(p => p.state !== 'here').map(p => p.name).join(', '), b.want ? 'Yes' : '', b.loan?.to, b.loan?.since, b.loan?.due, b.summary, b.reviews, b.notes, ...['uni', 'group', 'supervisors', 'defended', 'doi', 'link', 'field', 'topics', 'know'].map(k => b.thesis?.[k] || ''), ...people().flatMap(p => [b.readers?.[p.id]?.s || '', b.readers?.[p.id]?.r || ''])]);
+  const rows = [['Kind','Title','Author','Series','Number','Shelf','Belongs to','Genre','Language','Publisher','Year','Pages','ISBN','Fewest players','Most players','Minutes','Age','Times played','Type','Games inside','Pieces missing','Wish list','Lent to','Lent on','Due back','Summary','Reviews','Notes','University','Group','Supervisors','Defended','DOI','Full text','Field','Topics','How we know the author','Highlights', ...people().flatMap(p => [p.name + ' status', p.name + ' stars'])]];
+  for (const b of books.slice().sort(order)) rows.push([isThesis(b) ? 'PhD thesis' : isGame(b) ? 'Game' : 'Book', b.title, b.authors, b.series, b.seriesNo, shelfName(b.shelf), nameOf(b.owner), b.genre, b.language, b.publisher, b.year, b.pages || '', b.isbn, b.minP || '', b.maxP || '', b.mins || '', b.age || '', (b.played?.length || 0) + (isGame(b) ? G.rounds(b).length : 0) || '', b.game?.type || '', G.inside(b).map(u => u.name).join(', '), G.pieces(b).filter(p => p.state !== 'here').map(p => p.name).join(', '), b.want ? 'Yes' : '', b.loan?.to, b.loan?.since, b.loan?.due, b.summary, b.reviews, b.notes, ...['uni', 'group', 'supervisors', 'defended', 'doi', 'link', 'field', 'topics', 'know'].map(k => b.thesis?.[k] || ''), Q.of(b).map(q => q.text + (q.page ? ` (page ${q.page})` : '')).join('\n\n'), ...people().flatMap(p => [b.readers?.[p.id]?.s || '', b.readers?.[p.id]?.r || ''])]);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], {type: 'text/csv'})); a.download = `our-library-${today()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 /* ---- moving around ---- */
 function draw() {
   const t = top(); if (!t) return drawHome();
-  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else if (t.v === 'tray') drawTray(); else if (G.views[t.v] && (app.innerHTML = G.views[t.v](t))) { /* drawn */ } else { stack = []; drawHome(); }
+  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else if (t.v === 'tray') drawTray(); else if ((G.views[t.v] || Q.views[t.v]) && (app.innerHTML = (G.views[t.v] || Q.views[t.v])(t))) { /* drawn */ } else { stack = []; drawHome(); }
 }
 document.addEventListener('input', e => { if (e.target.id === 'placeq' && place) { place.q = e.target.value; placeRows(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'q' && !ui.q) setTimeout(() => { if (!top()) results(); }, 250); });
 let homeY = 0;
 const go = s => { if (!stack.length) homeY = scrollY; lending = false; stack.push(s); draw(); scrollTo(0, 0); };
 let homeward = false;                                        // opened from the family home page, so Back goes there again
-const back = () => { if (homeward && stack.length === 1) { location.href = '/family-recipes/home/'; return; } const t = stack.pop(); lending = false; if (t?.v === 'edit') { draft = null; } if (t?.v === 'review') picks = null; draw(); scrollTo(0, top()?.v === 'missing' ? miss.y : stack.length ? 0 : homeY); };
+const back = () => { if (homeward && stack.length === 1) { location.href = '/family-recipes/home/'; return; } const t = stack.pop(); lending = false; if (t?.v === 'edit') { draft = null; } if (t?.v === 'review') picks = null; if (t?.v === 'hl') Q.drop(); draw(); scrollTo(0, top()?.v === 'missing' ? miss.y : stack.length ? 0 : homeY); };
 function askShelf(sel, set) {                                 // "New shelf…" turns the list into a field
   const box = document.createElement('div'); box.className = 'row'; box.innerHTML = '<input id="quick" placeholder="Name of the shelf" aria-label="Name of the new shelf" maxlength="60"><button type="button" class="link">Add</button>'; sel.replaceWith(box);
   const inp = $('input', box), done = async () => { const name = clean(inp.value, 60); let id = ''; if (name) { const had = shelves().find(s => fold(s.name) === fold(name)); id = had?.id || newId(); if (!had && !await save(() => S.shelf({id, name, sort: shelves().length}))) return; } set(id); sel.innerHTML = shelfOpts(id); box.replaceWith(sel); };
   inp.focus(); $('button', box).onclick = done; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(); } };
 }
 G = window.LibraryGames({S, h, opts, ico, I, bar, clean, fold, words, day, today, newId, people, nameOf, byId, toast, save, patch, top, go, back, draw, pages, books: () => books, rounds: () => home.rounds || []});
+Q = window.LibraryQuotes({S, h, ico, I, bar, clean, words, day, newId, nameOf, byId, toast, save, top, go, back, draw, pages, quotes: () => home.quotes || []});
 const does = {
   back, flow: d => flowGo(flow.i + +d.d, true), guide, add: () => go({v: 'add'}), settings: () => go({v: 'settings'}), book: d => go({v: 'book', id: d.id}), all: () => { all = true; results(); },
   tab: d => { ui.tab = d.v; all = false; drawHome(); scrollTo(0, 0); }, look: d => { ui.look = d.v; try { localStorage.setItem('library-look', d.v); } catch { /* no storage */ } drawHome(); }, filters: () => { ui.open = !ui.open; drawHome(); }, clear: () => { ui.f = {}; drawHome(); },
@@ -594,7 +596,7 @@ const does = {
   corners: () => go({v: 'corners', id: top().id}),
   usecorners: () => { const {id, c} = crop, st = shots[id]; crop = null; back(); say(id, 'front', 'Saving the cover…'); (async () => { try { const x = await S.addCover(st.file, c); st.corners = c; await S.change(id, {cover: x.cover}); say(id, 'front', 'Cover saved.'); await refresh(); } catch (e) { say(id, 'front', 'Not saved. ' + e.message); } })(); },
   one: async (d, el) => { const id = top().id; el.disabled = true; el.textContent = 'Looking online…'; let m; try { const got = await enrich(byId(id)); await refresh(); m = got.length ? `Found: ${got.join(', ')}` : got.why || 'Nothing more was found online.'; } catch (e) { m = e.message; } if (top()?.v === 'book' && top().id === id) drawBook(id); toast(m); },
-  ...G.acts, hand: () => { draft = blank(); go({v: 'edit'}); }, shoot: d => { aim = {id: top().id, side: d.side}; picker.click(); },
+  ...G.acts, ...Q.acts, hand: () => { draft = blank(); go({v: 'edit'}); }, shoot: d => { aim = {id: top().id, side: d.side}; picker.click(); },
   edit: () => { const b = byId(top().id); draft = {...blank(), ...body(b), id: b.id, was: b.summary, wasR: b.reviews}; go({v: 'edit'}); }, stop: () => { if (busy) busy.job.stopped = true; busy = null; redrawAdd(); },
   lend: () => { lending = true; draw(); $('#l-to').focus(); },
   returned: async () => { const b = byId(top().id); if (await patch(b.id, {loan: null, loans: [...(b.loans || []), {to: b.loan.to, since: b.loan.since, back: today()}].slice(-50)})) toast('Welcome back on the shelf'); },
@@ -666,7 +668,7 @@ document.addEventListener('change', async e => {
   else if (d.s) { const name = clean(t.value, 60); if (!name) { t.value = shelfName(d.s); return; } if (await save(() => S.shelf({id: d.s, name, sort: shelves().findIndex(s => s.id === d.s)}))) toast('Shelf renamed'); }
 });
 document.addEventListener('submit', async e => {
-  e.preventDefault(); const id = e.target.id; G.submit(id);
+  e.preventDefault(); const id = e.target.id; G.submit(id); Q.submit(id);
   if (id === 'login') { const b = $('.btn', e.target); b.disabled = true; try { await S.signIn($('#email').value.trim(), $('#password').value); $('#toast').hidden = true; await enter(); } catch (x) { b.disabled = false; toast(x.message); } }
   if (id === 'typed') typed($('#paste').value);
   if (id === 'review') savePicks();
@@ -688,12 +690,12 @@ document.addEventListener('submit', async e => {
 });
 
 /* ---- start ---- */
-function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) { const y = scrollY, typing = $('#piecename')?.value; drawBook(t.id); if (typing) $('#piecename').value = typing; if (scrollY !== y) scrollTo(0, y); } else if (G.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
+function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) { const y = scrollY, typing = $('#piecename')?.value; drawBook(t.id); if (typing) $('#piecename').value = typing; if (scrollY !== y) scrollTo(0, y); } else if (G.live.includes(t.v) || Q.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
 let turn = 0;
 async function refresh() {
   const n = ++turn; let d; try { d = await S.load(); } catch (e) { if (!ready) throw e; return; }
   if (n !== turn) return;                                     // a newer answer is on its way
-  books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || []}; ready = true; changed();
+  books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || [], quotes: d.quotes || []}; ready = true; changed();
   if (!thesesRan) { thesesRan = true; const l = books.filter(b => isThesis(b) && thin(b) && !tried.has(b.id)).map(b => b.id); if (l.length) setTimeout(() => later(l), 1500); }
   if (!yearsRan) setTimeout(() => fillYears().catch(e => console.warn(e)), 3000);
   if (!sharp) { sharp = true; S.sharpen().then(ok => { if (ok) changed(); }).catch(e => console.warn(e)); }
@@ -701,8 +703,9 @@ async function refresh() {
 let sharp = false;
 const door = inner => { app.innerHTML = `<header class="top"><div class="wrap row" style="display:flex"><h1>Our Library</h1>${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${LINES}</button>` : ''}</div></header><main class="page">${inner}</main>`; };
 // Links from the family home page and from shelf labels: ?item=<id> or ?shelf=<id>
-let wanted = null; try { const p = new URLSearchParams(location.search), id = p.get('item') || p.get('shelf') || ''; if (/^[\w-]{1,60}$/.test(id)) { wanted = {v: p.has('item') ? 'book' : 'shelf', id, from: p.get('from') === 'home'}; history.replaceState(null, '', location.pathname); } } catch { /* a normal start */ }
-const fill = d => { books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || []}; ready = true; };
+let wanted = null; try { const p = new URLSearchParams(location.search), id = p.get('item') || p.get('shelf') || ''; if (/^[\w-]{1,60}$/.test(id)) { wanted = {v: p.has('item') ? 'book' : 'shelf', id, from: p.get('from') === 'home', at: p.get('at') === 'highlights'}; history.replaceState(null, '', location.pathname); }
+  else if (p.has('highlights')) { wanted = {v: 'quotes', from: p.get('from') === 'home'}; history.replaceState(null, '', location.pathname); } } catch { /* a normal start */ }
+const fill = d => { books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || [], quotes: d.quotes || []}; ready = true; };
 async function enter() {
   const old = await S.saved();
   if (old && old.people.some(p => p.id === S.me)) { // the saved copy first, the newest version right after it
@@ -715,7 +718,7 @@ async function enter() {
   begin();
 }
 function begin() {
-  if (wanted) { const {from, ...w} = wanted; wanted = null; if (w.v === 'book' && !byId(w.id)) toast('This item is no longer there.'); else { stack = [w]; homeward = from; } }
+  if (wanted) { const {from, at, ...w} = wanted; wanted = null; if (at) setTimeout(() => $('#highlights')?.scrollIntoView({block: 'start'}), 60); if (w.v === 'book' && !byId(w.id)) toast('This item is no longer there.'); else { stack = [w]; homeward = from; } }
   draw();
 }
 (async () => {

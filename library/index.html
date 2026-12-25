@@ -117,6 +117,10 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 .rnd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.ask{display:grid;gap:12px}.hide{position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0}.btn:has(.hide){position:relative}.btn:focus-within{outline:3px solid var(--link);outline-offset:2px}
 .chips button{min-height:48px;padding:0 18px}.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}.ticks{display:grid;gap:2px}.ticks legend{font-weight:600;font-size:15px;margin-bottom:6px}.ticks label{display:flex;align-items:center;gap:12px;min-height:44px}
 @media(max-width:360px){.tabs .fab{padding:0 12px 0 8px}}
+/* highlights */
+.quote{padding:22px 0 10px;border-bottom:1px solid var(--line);display:grid;gap:8px}.quote:first-child{padding-top:8px}.quote blockquote{margin:0;font:400 clamp(22px,6vw,27px)/1.32 var(--head);letter-spacing:-.01em;white-space:pre-line;overflow-wrap:anywhere}.quote blockquote::before{content:"\201c"}.quote blockquote::after{content:"\201d"}.quote .from{justify-self:start;text-align:left;min-height:44px;font-weight:600;color:var(--link)}.quote .acts{display:flex;gap:20px;flex:none}
+#highlights{scroll-margin-top:84px;animation:none!important}.leaf{width:100%;max-height:56vh;object-fit:contain;background:var(--fill);border-radius:18px}
+.leaftext{background:var(--fill);border-radius:18px;padding:20px 18px;display:grid;gap:14px}.leaftext p{font:400 19px/1.75 Georgia,serif}.leaftext .lead{font:400 17px/1.4 Figtree,system-ui,sans-serif}.sen{cursor:pointer;border-radius:4px;padding:3px 1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}.sen[aria-pressed=true]{background:light-dark(#f8d98f,#7a5a18)}
 </style>
 </head>
 <body>
@@ -128,9 +132,10 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <script src="../offline.js?v=f287fb4a"></script>
 <script src="../look/photos.js?v=4b181672"></script>
 <script src="../look/steps.js?v=b0a535a8"></script>
-<script src="store.js?v=6e00f775"></script>
+<script src="store.js?v=cf5b2207"></script>
 <script src="games.js?v=1fa2f8c6"></script>
-<script src="app.js?v=33c5f260"></script>
+<script src="quotes.js?v=6ba640bb"></script>
+<script src="app.js?v=29e9de98"></script>
 <script>addEventListener('error',e=>{if(e.target.tagName==='IMG'){const c=e.target.closest('.real');if(c)c.classList.remove('real');e.target.remove()}},true)</script>
 </body>
 </html>
