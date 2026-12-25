@@ -109,6 +109,12 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 .page section>h2{font-size:clamp(34px,9.500vw,44px);font-weight:400}
 @media(prefers-reduced-motion:no-preference){.book .cover{animation:put .8s cubic-bezier(.16,.9,.2,1) both}.say{animation:say .5s cubic-bezier(.16,.9,.2,1)}@supports(animation-timeline:view()){.grp,.page section{animation:rev linear both;animation-timeline:view();animation-range:entry 0% entry 60%}}}@keyframes put{from{transform:translateY(-46px) rotate(-3deg);opacity:0}}@keyframes say{from{transform:translateY(12px);opacity:0}}@keyframes rev{from{transform:translateY(36px)}}
 @media(min-width:700px){.wall{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-inline:0}.named{border-radius:0;margin-top:0}.book{margin-inline:0}}
+/* games */
+.page h1.big{font-size:clamp(38px,11vw,56px);font-weight:400}.inner{display:grid;grid-template-columns:minmax(0,1fr) 22px;gap:12px;align-items:center;width:100%;text-align:left;padding:13px 0;min-height:64px;border-bottom:1px solid var(--line)}.inner b,.rnd b{display:block;font:500 22px/1.2 var(--head)}.inner .soft,.rnd .soft{display:block}.inner svg{width:20px}
+.state{display:block;font-size:15px;font-weight:600;color:light-dark(#1f6b45,#8fd0aa)}.state.no,.why{color:light-dark(#8a4b00,#f0bd62)}.why{display:block;font-size:15px;font-weight:600}.piece{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}.piece b{font-weight:500}#piecenew{margin:16px 0 26px}
+.wins{width:100%;border-collapse:collapse;margin:12px 0}.wins th{text-align:right;font-weight:500;font-size:15px;color:var(--soft)}.wins td{text-align:right;padding:9px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.wins :is(th,td):first-child{text-align:left}
+.rnd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.ask{display:grid;gap:12px}.hide{position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0}.btn:has(.hide){position:relative}.btn:focus-within{outline:3px solid var(--link);outline-offset:2px}
+.chips button{min-height:48px;padding:0 18px}.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}.ticks{display:grid;gap:2px}.ticks legend{font-weight:600;font-size:15px;margin-bottom:6px}.ticks label{display:flex;align-items:center;gap:12px;min-height:44px}
 @media(max-width:360px){.tabs .fab{padding:0 12px 0 8px}}
 </style>
 </head>
@@ -121,8 +127,9 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <script src="../offline.js?v=f287fb4a"></script>
 <script src="../look/photos.js?v=4b181672"></script>
 <script src="../look/steps.js?v=b0a535a8"></script>
-<script src="store.js?v=264e7db3"></script>
-<script src="app.js?v=862bc93b"></script>
+<script src="store.js?v=662744c5"></script>
+<script src="games.js?v=4425973e"></script>
+<script src="app.js?v=3a890a74"></script>
 <script>addEventListener('error',e=>{if(e.target.tagName==='IMG'){const c=e.target.closest('.real');if(c)c.classList.remove('real');e.target.remove()}},true)</script>
 </body>
 </html>

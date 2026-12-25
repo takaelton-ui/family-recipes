@@ -26,13 +26,14 @@ const TH = ['uni', 'group', 'supervisors', 'field', 'topics', 'know'];
 const cleanThesis = t => { t = t || {}; const o = Object.fromEntries(TH.map(k => [k, clean(t[k], k === 'topics' || k === 'supervisors' ? 400 : 200)])); o.defended = /^\d{4}-\d{2}-\d{2}$/.test(t.defended || '') ? t.defended : ''; o.doi = Find.doi(t.doi); o.link = /^https:\/\/[^\s"<>]+$/.test(t.link || '') ? String(t.link).slice(0, 500) : ''; return Object.fromEntries(Object.entries(o).filter(x => x[1])); };
 const NEED_THESES = 'Theses need a small database update first. Run library-theses.sql in Supabase.';
 const range = b => b.minP ? b.maxP > b.minP ? `${b.minP}–${b.maxP} players` : `${b.minP} ${b.minP === 1 ? 'player' : 'players'}` : '';
-const play = b => [range(b), b.mins ? `${b.mins} min` : '', b.age ? `age ${b.age}+` : ''].filter(Boolean).join(' · ');
+const inBox = b => { const n = b.game?.inside?.length || 0; return n ? `${n} ${n === 1 ? 'game' : 'games'}` : ''; };
+const play = b => [inBox(b), range(b), b.mins ? `${b.mins} min` : '', b.age ? `age ${b.age}+` : ''].filter(Boolean).join(' · ');
 const CLOTH = [['#6b1428','#f6dfc0'],['#14342b','#ecd9a0'],['#1d3557','#f3e6cf'],['#c98a1b','#22160a'],['#efe3cb','#40191f'],['#1b1718','#e8c987'],['#b5452b','#fff0dd'],['#4f6d7a','#fff'],['#55305c','#f2d9e6'],['#9aa67b','#1d2413'],['#d9a5a0','#3d1218'],['#2b5f75','#fdf0d5']];
 const hash = s => { let n = 7; for (const c of String(s)) n = (n * 31 + c.codePointAt(0)) >>> 0; return n; };
 const cloth = b => { const [c, k] = CLOTH[hash(words(b.series || b.title)) % CLOTH.length], n = hash(words(b.title) + 'x'); return `--c:${c};--k:${k};--sf:${n % 2 ? '&quot;Bodoni Moda&quot;,serif' : '&quot;Figtree&quot;,sans-serif'}`; };
 const size = b => { const n = hash(words(b.title) + 'size'), long = b.title.length > 17; return `--w:${long ? 50 + n % 9 : 32 + n % 13}px;--t:${(long ? 172 : 150) + (n >> 5) % 32}px`; };
 
-let ready = false, dead = '';
+let ready = false, dead = '', G = null;                     // G: games inside a box, pieces and scores (games.js)
 let books = [], home = {people: [], shelves: []}, all = false, busy = null, lending = false;
 let ui = {kind: 'book', tab: 'library', q: '', look: 'spines', group: 'shelf', open: false, f: {}};
 try { const l = localStorage.getItem('library-look'); if (['spines', 'covers', 'list'].includes(l)) ui.look = l; } catch { /* no storage */ }
@@ -76,7 +77,7 @@ function twin(x, skip) {
     (t && words(b.title) === t && (!a.length || !b.authors || words(b.authors).split(' ').some(w => a.includes(w))))));
 }
 const num = (v, m) => Math.max(0, Math.min(m, parseInt(v) || 0));
-const tidy = x => ({reviews: long(x.reviews, 5900), cover: coverOk(clean(x.cover, 500)), summary: long(x.summary, x.kind === 'thesis' ? 7900 : 3900), thesis: x.kind === 'thesis' ? cleanThesis(x.thesis) : {}, summaryFrom: long(x.summary) ? clean(x.summaryFrom, 80) : '', kind: x.kind === 'game' || x.kind === 'thesis' ? x.kind : 'book', minP: num(x.minP, 99), maxP: Math.max(num(x.minP, 99), num(x.maxP, 99)), mins: num(x.mins, 999), age: num(x.age, 99), title: clean(x.title), authors: clean(x.authors), series: clean(x.series), seriesNo: clean(x.seriesNo, 10), language: clean(x.language, 40), genre: GENRES.includes(x.genre) ? x.genre : '', isbn: isbnOk(clean(x.isbn, 30)), publisher: clean(x.publisher), year: /^\d{4}$/.test(clean(x.year)) ? clean(x.year) : '', pages: Math.max(0, Math.min(9999, parseInt(x.pages) || 0))});
+const tidy = x => ({reviews: long(x.reviews, 5900), cover: coverOk(clean(x.cover, 500)), summary: long(x.summary, x.kind === 'thesis' ? 7900 : 3900), thesis: x.kind === 'thesis' ? cleanThesis(x.thesis) : {}, game: x.kind === 'game' ? G.tidy(x.game) : {}, summaryFrom: long(x.summary) ? clean(x.summaryFrom, 80) : '', kind: x.kind === 'game' || x.kind === 'thesis' ? x.kind : 'book', minP: num(x.minP, 99), maxP: Math.max(num(x.minP, 99), num(x.maxP, 99)), mins: num(x.mins, 999), age: num(x.age, 99), title: clean(x.title), authors: clean(x.authors), series: clean(x.series), seriesNo: clean(x.seriesNo, 10), language: clean(x.language, 40), genre: GENRES.includes(x.genre) ? x.genre : '', isbn: isbnOk(clean(x.isbn, 30)), publisher: clean(x.publisher), year: /^\d{4}$/.test(clean(x.year)) ? clean(x.year) : '', pages: Math.max(0, Math.min(9999, parseInt(x.pages) || 0))});
 const blank = () => ({...tidy({kind: ui.kind}), played: [], shelf: '', owner: '', want: false, notes: '', readers: {}, loan: null, loans: []});
 const body = b => { const {id, ...r} = b; return JSON.parse(JSON.stringify(r)); };
 const last = a => { const f = String(a || '').split(/[,;&]| and /)[0].trim().split(' '); return f[f.length - 1] || ''; };
@@ -85,11 +86,11 @@ const order = (a, b) => fold(last(a.authors)).localeCompare(fold(last(b.authors)
 /* ---- pieces ---- */
 const short = b => b.title.split(': ')[0].replace(/[’‘]/g, "'");
 const spine = b => `<div class="slot"><button class="spine${b.loan ? ' out' : ''}" style="${cloth(b)};${size(b)}" data-a="book" data-id="${h(b.id)}" aria-label="${h(b.title)}${b.authors ? ' by ' + h(b.authors) : ''}${b.loan ? ', lent to ' + h(b.loan.to) : ''}"><b>${h(short(b))}</b>${b.loan || short(b).length < 24 ? `<i>${h(b.loan ? 'Lent' : last(b.authors))}</i>` : ''}</button></div>`;
-const box = b => `<button class="spine box${b.loan ? ' out' : ''}" style="${cloth(b)}" data-a="book" data-id="${h(b.id)}"><b>${h(b.title)}</b><i>${h(b.loan ? 'Lent to ' + b.loan.to : [range(b), b.mins ? b.mins + ' min' : ''].filter(Boolean).join(' · '))}</i></button>`;
+const box = b => `<button class="spine box${b.loan ? ' out' : ''}" style="${cloth(b)}" data-a="book" data-id="${h(b.id)}"><b>${h(b.title)}</b><i>${h(b.loan ? 'Lent to ' + b.loan.to : [inBox(b), range(b), b.mins ? b.mins + ' min' : ''].filter(Boolean).join(' · '))}</i></button>`;
 const boxes = l => { let o = ''; for (let i = 0; i < l.length; i += 3) o += `<div class="slot pile">${l.slice(i, i + 3).map(box).join('')}</div>`; return o; };
 const pic = b => coverOk(b.cover) && S.coverLink(b.cover) ? `<img src="${h(S.coverLink(b.cover))}" alt="" loading="lazy">` : '';
 const front = b => `<button class="face" data-a="book" data-id="${h(b.id)}" aria-label="${h(b.title)}"><span class="cover${isGame(b) ? ' lid' : ''}${pic(b) ? ' real' : ''}" style="${cloth(b)}"><b>${h(short(b))}</b><i>${h(b.loan ? 'Lent to ' + b.loan.to : last(b.authors))}</i>${pic(b)}</span></button>`;
-const line = b => `<button class="li" data-a="book" data-id="${h(b.id)}"><span class="mini" style="${cloth(b)}">${pic(b)}</span><span><b>${h(b.title)}</b><span class="soft">${h([isGame(b) ? play(b) : b.authors, b.want ? '' : shelfName(b.shelf)].filter(Boolean).join(' · '))}</span>${b.loan ? `<span class="soft${b.loan.due && b.loan.due < today() ? ' warn' : ''}">Lent to ${h(b.loan.to)}${b.loan.due ? (b.loan.due < today() ? ', was due ' : ', due ') + day(b.loan.due) : ' since ' + day(b.loan.since)}</span>` : ''}</span><span class="soft">${h(b.year)}</span></button>`;
+const line = b => `<button class="li" data-a="book" data-id="${h(b.id)}"><span class="mini" style="${cloth(b)}">${pic(b)}</span><span><b>${h(b.title)}</b><span class="soft">${h([isGame(b) ? play(b) : b.authors, b.want ? '' : shelfName(b.shelf)].filter(Boolean).join(' · '))}</span>${isGame(b) && G.why(b, ui.f, ui.q) ? `<span class="why">${h(G.why(b, ui.f, ui.q))}</span>` : ''}${b.loan ? `<span class="soft${b.loan.due && b.loan.due < today() ? ' warn' : ''}">Lent to ${h(b.loan.to)}${b.loan.due ? (b.loan.due < today() ? ', was due ' : ', due ') + day(b.loan.due) : ' since ' + day(b.loan.since)}</span>` : ''}</span><span class="soft">${h(b.year)}</span></button>`;
 const opts = (list, v, none) => (none != null ? `<option value="">${h(none)}</option>` : '') + list.map(o => { const [k, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${h(k)}"${k === v ? ' selected' : ''}>${h(t)}</option>`; }).join('');
 const shelfOpts = v => opts(shelves().map(s => [s.id, s.name]), v, 'No shelf yet') + '<option value="+">New shelf…</option>';
 const bar = (t, extra = '') => `<header class="bar"><button class="icon" data-a="back" aria-label="Back">${ico.back}</button><h1>${h(t)}</h1>${extra}</header>`;
@@ -98,10 +99,10 @@ const uniq = k => [...new Set(books.filter(b => !b.want && inKind(b)).map(b => b
 /* ---- home ---- */
 function match(b) {
   const f = ui.f, q = words(ui.q);
-  if (q && !q.split(' ').every(w => words([b.title, b.authors, b.series, b.genre, b.language, b.publisher, b.isbn, b.notes, b.loan?.to, shelfName(b.shelf), ...Object.values(b.thesis || {})].join(' ')).includes(w))) return false;
+  if (q && !q.split(' ').every(w => words([b.title, b.authors, b.series, b.genre, b.language, b.publisher, b.isbn, b.notes, b.loan?.to, shelfName(b.shelf), ...Object.values(b.thesis || {}), ...G.names(b)].join(' ')).includes(w))) return false;
   if (f.genre && b.genre !== f.genre || f.language && b.language !== f.language || f.owner && b.owner !== f.owner) return false;
   if (f.uni && b.thesis?.uni !== f.uni) return false;
-  if (f.players && !(b.minP <= +f.players && b.maxP >= +f.players && b.minP) || f.time && !(b.mins && b.mins <= +f.time) || f.age && !(b.age && b.age <= +f.age)) return false;
+  if (!G.hit(b, f)) return false;
   if (f.read) { const [s, ...p] = f.read.split(':'), got = b.readers?.[p.join(':')]?.s || ''; if (s === 'un' ? got === 'read' : got !== s) return false; }
   return true;
 }
@@ -126,7 +127,7 @@ function results() {
     const m = new Map(); if (by === 'shelf') shelves().forEach(s => m.set(s.name, [])); 
     for (const b of list) { const k = key(b); m.has(k) || m.set(k, []); m.get(k).push(b); }
     let g = [...m].filter(x => x[1].length); if (by !== 'shelf') g.sort((a, b) => by === 'year' ? b[0].localeCompare(a[0]) : a[0].localeCompare(b[0]));
-    html = g.map(([k, l]) => `<section class="grp"><h2>${h(k)} <span class="soft">${l.length}</span></h2>${k === 'No shelf yet' ? '<button class="btn second toshelf" data-a="place">Put these on a shelf</button>' : ''}${ui.look === 'spines' ? `<div class="case">${ui.kind === 'game' ? boxes(l) : l.map(spine).join('')}</div>` : ui.look === 'covers' ? `<div class="wall">${l.map(front).join('')}</div>` : l.map(line).join('')}</section>`).join('');
+    html = g.map(([k, l]) => `<section class="grp"><h2>${h(k)} <span class="soft">${l.length}</span></h2>${k === 'No shelf yet' ? '<button class="btn second toshelf" data-a="place">Put these on a shelf</button>' : ''}${ui.kind === 'game' && l.some(b => G.why(b, ui.f, ui.q)) ? l.map(line).join('') : ui.look === 'spines' ? `<div class="case">${ui.kind === 'game' ? boxes(l) : l.map(spine).join('')}</div>` : ui.look === 'covers' ? `<div class="wall">${l.map(front).join('')}</div>` : l.map(line).join('')}</section>`).join('');
   }
   el.innerHTML = html + (total > list.length ? `<button class="btn second" data-a="all">Show all ${total}</button>` : '');
 }
@@ -157,8 +158,8 @@ function drawHome() {
   ${led ? `<div class="flow" role="group" aria-label="Covers from our shelves"><div class="stage">${flow.xs.map((b, k) => `<button class="cf" data-k="${k}" aria-label="${h(b.title)}">${pic(b).replace(' loading="lazy"', ' draggable="false"')}</button>`).join('')}</div><div class="cfrow"><button class="icon" data-a="flow" data-d="-1" aria-label="Previous cover">${I('<path d="M15 4.500 7.500 12l7.500 7.500"/>')}</button><div id="cfname" aria-live="off"></div><button class="icon" data-a="flow" data-d="1" aria-label="Next cover">${I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button></div></div>` : ''}
   <div class="wrap">${lib ? `<div class="kinds">${Object.entries(NAMES).map(([k, t]) => `<button data-a="kind" data-v="${k}" aria-pressed="${ui.kind === k}">${t}</button>`).join('')}</div>` : ''}
   <div class="search">${ico.find}<input id="q" type="search" value="${h(ui.q)}" placeholder="${lib && ui.kind === 'game' ? 'Game or shelf…' : lib && ui.kind === 'thesis' ? 'Title, author, topic…' : 'Title, author, shelf…'}" aria-label="Search the library" autocomplete="off"></div><p id="count" role="status"></p></div></header>
-  <main class="wrap">${lib && ready && partial().length ? `<button class="tofix" data-a="missing"><span><b>${partial().length}</b> incomplete</span><span class="soft">Cover, pages, year…</span>${I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button>` : ''}${lib ? `<div class="tools"><button data-a="look" data-v="spines" aria-pressed="${ui.look === 'spines'}">Shelves</button><button data-a="look" data-v="covers" aria-pressed="${ui.look === 'covers'}">Covers</button><button data-a="look" data-v="list" aria-pressed="${ui.look === 'list'}">List</button>${ui.kind === 'game' ? '' : `<select id="group" aria-label="Group by">${opts(GROUPS[ui.kind], groupBy())}</select><button data-a="filters" aria-expanded="${ui.open}" aria-pressed="${n > 0}">Filter${n ? ` (${n})` : ''}</button>`}${n ? '<button data-a="clear">Clear</button>' : ''}</div>
-  ${ui.kind === 'game' ? `<div class="filters">${sel('g1', 'players', 'Players', [1, 2, 3, 4, 5, 6, 7, 8, 10].map(x => [String(x), x === 1 ? '1 player' : x + ' players']))}${sel('g2', 'time', 'Time', [['20', 'Up to 20 min'], ['45', 'Up to 45 min'], ['60', 'Up to 1 hour'], ['120', 'Up to 2 hours']])}${sel('g3', 'age', 'Youngest player', [4, 6, 8, 10, 12, 14].map(x => [String(x), 'Age ' + x]))}</div>` : ui.open ? `<div class="filters">${sel('f1', 'read', 'Reading', people().flatMap(p => [['reading:' + p.id, p.name + ' is reading'], ['read:' + p.id, p.name + ' has read'], ['un:' + p.id, p.name + ' has not read']]))}${ui.kind === 'thesis' ? sel('f2', 'uni', 'University', [...new Set(books.filter(isThesis).map(b => b.thesis?.uni).filter(Boolean))].sort()) : sel('f2', 'genre', 'Genre', uniq('genre'))}${sel('f3', 'language', 'Language', uniq('language'))}${sel('f4', 'owner', 'Belongs to', people().map(p => [p.id, p.name]))}</div>` : ''}` : ''}<div id="results"></div></main>
+  <main class="wrap">${lib && ready && partial().length ? `<button class="tofix" data-a="missing"><span><b>${partial().length}</b> incomplete</span><span class="soft">${ui.kind === 'game' ? 'Cover, players, time…' : 'Cover, pages, year…'}</span>${I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button>` : ''}${lib ? `<div class="tools"><button data-a="look" data-v="spines" aria-pressed="${ui.look === 'spines'}">Shelves</button><button data-a="look" data-v="covers" aria-pressed="${ui.look === 'covers'}">Covers</button><button data-a="look" data-v="list" aria-pressed="${ui.look === 'list'}">List</button>${ui.kind === 'game' ? '' : `<select id="group" aria-label="Group by">${opts(GROUPS[ui.kind], groupBy())}</select><button data-a="filters" aria-expanded="${ui.open}" aria-pressed="${n > 0}">Filter${n ? ` (${n})` : ''}</button>`}${n ? '<button data-a="clear">Clear</button>' : ''}</div>
+  ${ui.kind === 'game' && ready ? G.strip() : ''}${ui.kind === 'game' ? `<div class="filters">${sel('g1', 'players', 'Players', [1, 2, 3, 4, 5, 6, 7, 8, 10].map(x => [String(x), x === 1 ? '1 player' : x + ' players']))}${sel('g2', 'time', 'Time', [['20', 'Up to 20 min'], ['45', 'Up to 45 min'], ['60', 'Up to 1 hour'], ['120', 'Up to 2 hours']])}${sel('g3', 'age', 'Youngest player', [4, 6, 8, 10, 12, 14].map(x => [String(x), 'Age ' + x]))}${G.filters(ui.f)}</div>` : ui.open ? `<div class="filters">${sel('f1', 'read', 'Reading', people().flatMap(p => [['reading:' + p.id, p.name + ' is reading'], ['read:' + p.id, p.name + ' has read'], ['un:' + p.id, p.name + ' has not read']]))}${ui.kind === 'thesis' ? sel('f2', 'uni', 'University', [...new Set(books.filter(isThesis).map(b => b.thesis?.uni).filter(Boolean))].sort()) : sel('f2', 'genre', 'Genre', uniq('genre'))}${sel('f3', 'language', 'Language', uniq('language'))}${sel('f4', 'owner', 'Belongs to', people().map(p => [p.id, p.name]))}</div>` : ''}` : ''}<div id="results"></div></main>
   <nav class="tabs"><div>${[['library','Library','shelf'],['lent','Lent out','lent'],['wish','Wish list','wish']].map(([k, t, i]) => `<button data-a="tab" data-v="${k}"${ui.tab === k ? ' aria-current="page"' : ''}>${ico[i]}${t}</button>`).join('')}<button class="fab" data-a="add">${ico.plus}Add</button></div></nav>`;
   results(); flowStart();
 }
@@ -166,17 +167,18 @@ function drawHome() {
 /* ---- one book ---- */
 function drawBook(id) {
   const b = byId(id); if (!b) { app.innerHTML = bar('Book') + '<main class="page"><p>This book is no longer in the library.</p></main>'; return; }
-  const g = isGame(b), t = isThesis(b), T = b.thesis || {}, facts = t ? [['University', T.uni], ['Group', T.group], ['Supervisors', T.supervisors], ['Defended', T.defended ? day(T.defended) : b.year], ['Field', T.field], ['Topics', T.topics], ['Shelf', b.want ? '' : shelfName(b.shelf) || 'No shelf yet'], ['Belongs to', nameOf(b.owner)], ['We know the author', T.know], ['Language', b.language], ['Pages', b.pages || ''], ['ISBN', b.isbn], ['DOI', T.doi]].filter(x => x[1]) : [['Players', b.minP ? range(b).replace(/ players?/, '') : ''], ['Time', b.mins ? `About ${b.mins} minutes` : ''], ['Age', b.age ? `${b.age} and up` : ''], ['Played', b.played?.length ? `${b.played.length} ${b.played.length === 1 ? 'time' : 'times'}, last on ${day(b.played[b.played.length - 1])}` : ''], ['Shelf', b.want ? '' : shelfName(b.shelf) || 'No shelf yet'], ['Belongs to', nameOf(b.owner)], ['Genre', b.genre], ['Language', b.language], ...(isFirst(b) ? [['Publisher', b.publisher], ['First published', b.year]] : [['Published', [b.publisher, b.year].filter(Boolean).join(', ')]]), ['Pages', b.pages || ''], ['ISBN', b.isbn]].filter(x => x[1]);
+  const g = isGame(b), t = isThesis(b), T = b.thesis || {}, facts = t ? [['University', T.uni], ['Group', T.group], ['Supervisors', T.supervisors], ['Defended', T.defended ? day(T.defended) : b.year], ['Field', T.field], ['Topics', T.topics], ['Shelf', b.want ? '' : shelfName(b.shelf) || 'No shelf yet'], ['Belongs to', nameOf(b.owner)], ['We know the author', T.know], ['Language', b.language], ['Pages', b.pages || ''], ['ISBN', b.isbn], ['DOI', T.doi]].filter(x => x[1]) : [['Players', b.minP ? range(b).replace(/ players?/, '') : ''], ['Time', b.mins ? `About ${b.mins} minutes` : ''], ['Age', b.age ? `${b.age} and up` : ''], ['Type', b.game?.type || ''], ['Played', (l => l.length ? `${l.length} ${l.length === 1 ? 'time' : 'times'}, last on ${day(l[l.length - 1])}` : '')([...(b.played || []), ...(g ? G.rounds(b).map(r => r.day) : [])].sort())], ['Shelf', b.want ? '' : shelfName(b.shelf) || 'No shelf yet'], ['Belongs to', nameOf(b.owner)], ['Genre', b.genre], ['Language', b.language], ...(isFirst(b) ? [['Publisher', b.publisher], ['First published', b.year]] : [['Published', [b.publisher, b.year].filter(Boolean).join(', ')]]), ['Pages', b.pages || ''], ['ISBN', b.isbn]].filter(x => x[1]);
   app.innerHTML = bar(b.want ? 'Wish list' : isGame(b) ? 'Game' : t ? 'PhD thesis' : 'Book', `<button class="link" data-a="edit" style="padding:0 10px">Edit</button>`) + `<main class="page">
   <div class="book"><div class="cover${g ? ' lid' : ''}${pic(b) ? ' real' : ''}" style="${cloth(b)}" aria-hidden="true"><b>${h(b.title)}</b><i>${h(b.authors)}</i>${pic(b)}</div></div><div class="named"><div><h1>${h(b.title)}</h1><p style="margin-top:10px">${h(b.authors)}</p>${b.series ? `<p class="soft">${h(b.series)}${b.seriesNo ? ', book ' + h(b.seriesNo) : ''}</p>` : ''}</div></div>
   ${b.want ? `<button class="btn" data-a="got">We have it now</button>` : b.loan ? `<div class="panel"><p><b>Lent to ${h(b.loan.to)}</b><br><span class="${b.loan.due && b.loan.due < today() ? 'warn' : 'soft'}">Since ${day(b.loan.since)}${b.loan.due ? ', due back ' + day(b.loan.due) : ''}</span></p><button class="btn" data-a="returned">It is back home</button></div>`
     : lending ? `<form class="panel" id="lend"><label class="f">Lent to<input id="l-to" required maxlength="80" autocomplete="off"></label><div class="two"><label class="f">Lent on<input id="l-on" type="date" required value="${today()}"></label><label class="f">Due back (optional)<input id="l-due" type="date" min="${today()}"></label></div><button class="btn">Save loan</button></form>`
     : `<button class="btn second" data-a="lend">${ico.lent}Lend this ${noun(b)}</button>`}
   ${T.link || T.doi ? `<a class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="${h(T.link || 'https://doi.org/' + encodeURI(T.doi))}">${T.link ? 'Read the full thesis' : 'Open the thesis page'}</a>` : ''}
-  ${g && !b.want ? `<button class="btn" data-a="played">We played it today</button>` : ''}
+  ${g && !b.want ? S.noGames ? `<button class="btn" data-a="played">We played it today</button>` : `<button class="btn" data-a="round" data-id="${h(b.id)}">We played it</button>` : ''}
   ${photoBox(b)}
   <dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>
   ${t && thin(b) || !g && !t && (!b.publisher || !b.year || !b.pages || !b.isbn || rank(b.summary, b.summaryFrom) < 2 || mixed(b)) ? `<button class="btn second" data-a="one">${ico.find}Look up what is missing</button>` : ''}
+  ${g ? G.section(b) : ''}
   ${b.notes ? `<p class="notes panel">${h(b.notes)}</p>` : ''}
   ${b.summary ? `<section><h2 style="margin-bottom:8px">${t ? 'Abstract' : `About the ${noun(b)}`}</h2><p class="notes">${h(b.summary)}</p>${b.summaryFrom ? `<p class="soft">${h(SAID[b.summaryFrom] || b.summaryFrom)}</p>` : ''}</section>` : ''}
   ${b.reviews ? `<section><h2 style="margin-bottom:8px">Reviews</h2><p class="notes">${h(b.reviews)}</p><p class="soft">From the back cover</p></section>` : ''}
@@ -193,7 +195,7 @@ const thin = b => !b.summary || !b.thesis?.uni || !b.thesis?.supervisors || !b.t
 const RANK = {'the abstract': 3, 'the thesis': 3, 'the back cover': 3, 'Open Library': 2, 'Google Books': 2, 'Wikipedia': 2, 'your photo': 1, 'Written by Claude': 1};
 const rank = (text, from) => !text ? 0 : from ? RANK[from] || 2 : 9;
 const better = (text, from, oldText, oldFrom) => !!text && (rank(text, from) > rank(oldText, oldFrom) || (from === 'the back cover' && oldFrom === from));
-const SAID = {'the abstract': 'Abstract of the thesis, from OpenAlex', 'the thesis': 'Read from your photo', 'your photo': 'Short summary of the back cover', 'the back cover': 'Text from the back cover', 'Written by Claude': 'Short summary, written by Claude'};
+const SAID = {'the box': 'From the box', 'the abstract': 'Abstract of the thesis, from OpenAlex', 'the thesis': 'Read from your photo', 'your photo': 'Short summary of the back cover', 'the back cover': 'Text from the back cover', 'Written by Claude': 'Short summary, written by Claude'};
 const shots = {};                                            // book id -> {front, back}: what is happening, in words
 const picker = Object.assign(document.createElement('input'), {type: 'file', accept: 'image/*', id: 'shot'}); picker.style.cssText = 'position:fixed;left:-99px;width:1px;opacity:0'; picker.tabIndex = -1; picker.setAttribute('aria-hidden', 'true'); document.body.append(picker);
 let aim = null;                                              // the picker stays outside the screens, so a redraw cannot lose the photo
@@ -290,7 +292,7 @@ function drawEdit() {
   ${t && S.noTheses ? `<p class="warn">${NEED_THESES}</p>` : ''}${b.source ? `<p class="soft">${h(b.source)}</p>` : ''}<p class="warn" id="dup"></p>
   ${b.id ? '' : `<div class="panel shots"><span class="mini" id="e-pic" style="${cloth(b)}">${pic(b)}</span><div><p class="soft" id="e-shot" role="status">${b.cover ? 'Take a new photo to change the cover.' : 'The front becomes the cover.'}${g ? '' : t ? ' An inside page with the DOI fills in the rest.' : ' The back fills in the summary, the author and the ISBN.'}</p><div style="display:flex;flex-wrap:wrap;gap:0 22px"><label class="link shot">${ico.cam}Photo of the front<input id="e-cover" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label>${g ? '' : `<label class="link shot">${ico.cam}Photo of ${t ? 'an inside page' : 'the back'}<input id="e-back" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label>`}</div></div></div>`}
   <label class="f">Kind<select id="e-kind" data-d="kind">${opts(KINDS, b.kind)}</select></label>${i('title', g ? 'Name of the game' : 'Title', 'required maxlength="200"')}${g ? '' : i('authors', 'Author', 'maxlength="200"')}
-  ${g ? `<div class="two">${i('minP', 'Fewest players', 'inputmode="numeric" maxlength="2"')}${i('maxP', 'Most players', 'inputmode="numeric" maxlength="2"')}</div><div class="two">${i('mins', 'Minutes to play', 'inputmode="numeric" maxlength="3"')}${i('age', 'Youngest age', 'inputmode="numeric" maxlength="2"')}</div>` : ''}
+  ${g ? `<div class="two">${i('minP', 'Fewest players', 'inputmode="numeric" maxlength="2"')}${i('maxP', 'Most players', 'inputmode="numeric" maxlength="2"')}</div><div class="two">${i('mins', 'Minutes to play', 'inputmode="numeric" maxlength="3"')}${i('age', 'Youngest age', 'inputmode="numeric" maxlength="2"')}</div>${G.form(b)}` : ''}
   <button type="button" class="btn second" data-a="lookup">${ico.find}Find the missing details</button>
   <label class="row" style="justify-content:flex-start"><input type="checkbox" id="e-want" data-d="want"${b.want ? ' checked' : ''}>Put on the wish list</label>
   <div class="two"><label class="f">Shelf<select id="e-shelf" data-d="shelf">${shelfOpts(b.shelf)}</select></label><label class="f">Belongs to<select id="e-owner" data-d="owner">${opts(people().map(p => [p.id, p.name]), b.owner, 'Everyone')}</select></label></div>
@@ -304,7 +306,7 @@ function drawEdit() {
   <div class="two">${i('isbn', 'ISBN', 'inputmode="text" maxlength="20"')}${i('pages', 'Pages', 'inputmode="numeric" maxlength="4"')}</div>`}
   <label class="f">${t ? 'Abstract' : 'Summary'}<textarea id="e-summary" data-d="summary" maxlength="${t ? 7900 : 3900}">${h(b.summary || '')}</textarea></label>${g || t || S.noReviews ? '' : `
   <label class="f">Reviews<textarea id="e-reviews" data-d="reviews" maxlength="5900">${h(b.reviews || '')}</textarea></label>`}
-  <label class="f">Notes<textarea id="e-notes" data-d="notes" maxlength="3000">${h(b.notes)}</textarea></label>
+  ${g ? G.form2(b) : ''}<label class="f">Notes<textarea id="e-notes" data-d="notes" maxlength="3000">${h(b.notes)}</textarea></label>
   <div class="foot"><button class="btn">Save ${noun(b)}</button></div></form>`;
   dup();
 }
@@ -318,14 +320,14 @@ const ownThesis = () => ui.kind === 'thesis' && !busy ? `
 function drawAdd() {
   const mine = ownThesis(); if (mine) { app.innerHTML = bar('Add a PhD thesis') + `<main class="page">${S.noTheses ? `<p class="warn">${NEED_THESES}</p>` : ''}${mine}</main>`; return; }
   app.innerHTML = bar('Add books or games') + `<main class="page">${busy ? `<div class="panel" role="status"><h2>${h(busy.t)}</h2><p class="soft">This can take up to a minute. Keep the library open.</p><button class="btn second" data-a="stop">Stop</button></div>` : `
-  <section class="panel lead"><h2>One ${ui.kind === 'game' ? 'game' : 'book'}, step by step</h2><p>${ui.kind === 'game' ? 'Photograph the box and check what was read.' : 'Photograph the front and the back. The app reads the title, the author, the summary and the reviews.'}</p><button class="btn" data-a="guide">Start</button></section>
+  <section class="panel lead"><h2>One ${ui.kind === 'game' ? 'game' : 'book'}, step by step</h2><p>${ui.kind === 'game' ? 'Photograph the front, the back, what is inside and the rules. The app fills in the players, the pieces and how to play.' : 'Photograph the front and the back. The app reads the title, the author, the summary and the reviews.'}</p><button class="btn" data-a="guide">Start</button></section>
   <section class="panel"><h2>A whole shelf</h2><p>Take one shelf or stack at a time, close and straight on, with the titles readable. Books and games may be mixed. A front cover works too, and so does front and back: choose both photos, front first.</p><label class="btn">${ico.cam}Take or choose photos<input id="photo" type="file" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label></section>
   <form class="panel" id="typed"><h2>Type or paste</h2><label class="f">An ISBN, or titles with one book or game per line<textarea id="paste" placeholder="9780141439518&#10;or&#10;Things Fall Apart - Chinua Achebe">${h(ui.paste || '')}</textarea></label><button class="btn second">Continue</button></form>
   <button class="btn second" data-a="hand">${ico.plus}Fill in one by hand</button>`}</main>`;
 }
 // One card per step: front, back, check.
 function guide() {
-  if (ui.kind === 'thesis') return guideThesis();
+  if (ui.kind === 'thesis') return guideThesis(); if (ui.kind === 'game' && !S.noGames) return guideGame();
   const game = ui.kind === 'game', files = [], own = books.filter(b => String(b.cover).startsWith('photo:') && pic(b))[0], haze = LOOK + 'table.jpg?v=bac5ce';
   const shots = [{title: game ? 'Photograph the box' : 'Photograph the front', whole: true, img: own ? S.coverLink(own.cover) : '', sample: true, todo: ['Lay it flat, near a window', `Fill the frame with the ${game ? 'box' : 'cover'}`, 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[0] = f; }}}];
   if (!game) shots.push({title: 'Photograph the back', whole: true, img: '', todo: ['Turn the book over', 'Hold your phone straight above it', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[1] = f; }}, skip: 'Go on without the back'});
@@ -338,6 +340,24 @@ function guideThesis() {
     {title: 'Photograph the front', whole: true, todo: ['Lay it flat, near a window', 'Get all four corners in the picture', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[0] = f; }}},
     {title: 'Photograph one page inside', whole: true, todo: ['Find the page with the DOI or ISBN, often one of the first pages', 'No such page? Take the title page', 'Hold your phone straight above it'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[1] = f; }}, skip: 'Go on without it'},
     {title: 'Check and save', img: haze, todo: ['Wait while the thesis is looked up, up to a minute', 'Check what was found', 'Choose the shelf, then tap Save'], next: 'Look it up'}], done: () => { if (files.some(Boolean)) newThesis(files); }});
+}
+function guideGame() {
+  const files = [], haze = LOOK + 'table.jpg?v=bac5ce', photo = i => ({label: 'Take or choose a photo', again: 'Take it again', file: f => { files[i] = f; }});
+  Steps.open({name: 'Add a game', haze, steps: [
+    {title: 'Photograph the front', whole: true, todo: ['Lay the box flat, near a window', 'Get all four corners in the picture', 'Take the photo'], ask: photo(0)},
+    {title: 'Photograph the back', whole: true, todo: ['Turn the box over', 'Players, age and the list of contents are often here'], ask: photo(1), skip: 'Go on without it'},
+    {title: 'Photograph what is inside', whole: true, todo: ['Open the box and lay the pieces next to each other', 'Pieces that are not in the photo are marked as still to find'], ask: photo(2), skip: 'Go on without it'},
+    {title: 'Photograph the rules', whole: true, todo: ['The first page is enough for a short “how to play”'], ask: photo(3), skip: 'Go on without it'},
+    {title: 'Check and save', img: haze, todo: ['Wait while the photos are read, up to a minute', 'Check what was found', 'Choose the shelf, then tap Save'], next: 'Read my photos'}], done: () => { if (files.some(Boolean)) newGame(files); }});
+}
+async function newGame(files) {
+  const job = {stopped: false}, tell = t => { busy = {t, job}; redrawAdd(); }; let b = {...blank(), kind: 'game', game: {}}, err = ''; tell('Reading your photos…');
+  const cover = files[0] ? S.addCover(files[0]).catch(e => { err = 'The cover was not saved: ' + e.message; return null; }) : null;
+  try { b = {...b, ...G.merge(b, await S.readBox(await pages(files))).add}; } catch (e) { err = e.message; }
+  if (cover && !job.stopped) { tell('Straightening the cover…'); const c = await cover; if (c) b.cover = c.cover; }
+  busy = null; if (job.stopped) return redrawAdd(); if (!b.title && !b.cover) { redrawAdd(); toast(err || 'Nothing could be read. Try closer, with less shine.'); return; }
+  const n = G.inside(b).length, p = G.pieces(b).length; b.source = (b.title ? `This is what was found${n || p ? `, with ${[n && `${n} games inside`, p && `${p} pieces`].filter(Boolean).join(' and ')}` : ''}. Please check it, then save.` : 'The text could not be read. Please fill in the name.') + (err ? ' ' + err : '');
+  const show = () => { draft = b; stack = [{v: 'add'}, {v: 'edit'}]; draw(); scrollTo(0, 0); }; if (top()?.v === 'add') show(); else toast('Your game is ready to check', 'Check', show);
 }
 // Whole pages, small enough to send. The text is large enough to read in one piece.
 async function pages(files) {
@@ -457,7 +477,7 @@ const PARTS = {
   game: [['cover', 'cover'], ['minP', 'players'], ['mins', 'time'], ['age', 'age'], ['shelf', 'shelf']],
   thesis: [['cover', 'cover'], ['summary', 'abstract'], ['authors', 'author'], ['uni', 'university'], ['supervisors', 'supervisors'], ['defended', 'defence date'], ['pages', 'pages'], ['doi', 'DOI'], ['link', 'full text'], ['shelf', 'shelf']]
 };
-const holes = b => (PARTS[b.kind] || PARTS.book).filter(([k]) => !(k === 'shelf' ? shelfName(b.shelf) : k === 'cover' ? pic(b) : k in b ? b[k] : b.thesis?.[k])).map(x => x[0]);
+const holes = b => (PARTS[b.kind] || PARTS.book).filter(([k]) => !(k === 'mins' && inBox(b)) && !(k === 'shelf' ? shelfName(b.shelf) : k === 'cover' ? pic(b) : k in b ? b[k] : b.thesis?.[k])).map(x => x[0]);
 const partial = () => books.filter(b => !b.want && inKind(b) && holes(b).length);
 let miss = {f: '', y: 0};
 function drawMissing() {
@@ -542,15 +562,15 @@ async function findCovers() {
 }
 async function csv() {
   const q = v => { v = String(v ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-  const rows = [['Kind','Title','Author','Series','Number','Shelf','Belongs to','Genre','Language','Publisher','Year','Pages','ISBN','Fewest players','Most players','Minutes','Age','Times played','Wish list','Lent to','Lent on','Due back','Summary','Reviews','Notes','University','Group','Supervisors','Defended','DOI','Full text','Field','Topics','How we know the author', ...people().flatMap(p => [p.name + ' status', p.name + ' stars'])]];
-  for (const b of books.slice().sort(order)) rows.push([isThesis(b) ? 'PhD thesis' : isGame(b) ? 'Game' : 'Book', b.title, b.authors, b.series, b.seriesNo, shelfName(b.shelf), nameOf(b.owner), b.genre, b.language, b.publisher, b.year, b.pages || '', b.isbn, b.minP || '', b.maxP || '', b.mins || '', b.age || '', b.played?.length || '', b.want ? 'Yes' : '', b.loan?.to, b.loan?.since, b.loan?.due, b.summary, b.reviews, b.notes, ...['uni', 'group', 'supervisors', 'defended', 'doi', 'link', 'field', 'topics', 'know'].map(k => b.thesis?.[k] || ''), ...people().flatMap(p => [b.readers?.[p.id]?.s || '', b.readers?.[p.id]?.r || ''])]);
+  const rows = [['Kind','Title','Author','Series','Number','Shelf','Belongs to','Genre','Language','Publisher','Year','Pages','ISBN','Fewest players','Most players','Minutes','Age','Times played','Type','Games inside','Pieces missing','Wish list','Lent to','Lent on','Due back','Summary','Reviews','Notes','University','Group','Supervisors','Defended','DOI','Full text','Field','Topics','How we know the author', ...people().flatMap(p => [p.name + ' status', p.name + ' stars'])]];
+  for (const b of books.slice().sort(order)) rows.push([isThesis(b) ? 'PhD thesis' : isGame(b) ? 'Game' : 'Book', b.title, b.authors, b.series, b.seriesNo, shelfName(b.shelf), nameOf(b.owner), b.genre, b.language, b.publisher, b.year, b.pages || '', b.isbn, b.minP || '', b.maxP || '', b.mins || '', b.age || '', (b.played?.length || 0) + (isGame(b) ? G.rounds(b).length : 0) || '', b.game?.type || '', G.inside(b).map(u => u.name).join(', '), G.pieces(b).filter(p => p.state !== 'here').map(p => p.name).join(', '), b.want ? 'Yes' : '', b.loan?.to, b.loan?.since, b.loan?.due, b.summary, b.reviews, b.notes, ...['uni', 'group', 'supervisors', 'defended', 'doi', 'link', 'field', 'topics', 'know'].map(k => b.thesis?.[k] || ''), ...people().flatMap(p => [b.readers?.[p.id]?.s || '', b.readers?.[p.id]?.r || ''])]);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], {type: 'text/csv'})); a.download = `our-library-${today()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 /* ---- moving around ---- */
 function draw() {
   const t = top(); if (!t) return drawHome();
-  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else { stack = []; drawHome(); }
+  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else if (G.views[t.v] && (app.innerHTML = G.views[t.v](t))) { /* drawn */ } else { stack = []; drawHome(); }
 }
 document.addEventListener('input', e => { if (e.target.id === 'placeq' && place) { place.q = e.target.value; placeRows(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'q' && !ui.q) setTimeout(() => { if (!top()) results(); }, 250); });
@@ -563,6 +583,7 @@ function askShelf(sel, set) {                                 // "New shelf…" 
   const inp = $('input', box), done = async () => { const name = clean(inp.value, 60); let id = ''; if (name) { const had = shelves().find(s => fold(s.name) === fold(name)); id = had?.id || newId(); if (!had && !await save(() => S.shelf({id, name, sort: shelves().length}))) return; } set(id); sel.innerHTML = shelfOpts(id); box.replaceWith(sel); };
   inp.focus(); $('button', box).onclick = done; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(); } };
 }
+G = window.LibraryGames({S, h, opts, ico, I, bar, clean, fold, words, day, today, newId, people, nameOf, byId, toast, save, patch, top, go, back, draw, pages, books: () => books, rounds: () => home.rounds || []});
 const does = {
   back, flow: d => flowGo(flow.i + +d.d, true), guide, add: () => go({v: 'add'}), settings: () => go({v: 'settings'}), book: d => go({v: 'book', id: d.id}), all: () => { all = true; results(); },
   tab: d => { ui.tab = d.v; all = false; drawHome(); scrollTo(0, 0); }, look: d => { ui.look = d.v; try { localStorage.setItem('library-look', d.v); } catch { /* no storage */ } drawHome(); }, filters: () => { ui.open = !ui.open; drawHome(); }, clear: () => { ui.f = {}; drawHome(); },
@@ -571,7 +592,7 @@ const does = {
   corners: () => go({v: 'corners', id: top().id}),
   usecorners: () => { const {id, c} = crop, st = shots[id]; crop = null; back(); say(id, 'front', 'Saving the cover…'); (async () => { try { const x = await S.addCover(st.file, c); st.corners = c; await S.change(id, {cover: x.cover}); say(id, 'front', 'Cover saved.'); await refresh(); } catch (e) { say(id, 'front', 'Not saved. ' + e.message); } })(); },
   one: async (d, el) => { const id = top().id; el.disabled = true; el.textContent = 'Looking online…'; let m; try { const got = await enrich(byId(id)); await refresh(); m = got.length ? `Found: ${got.join(', ')}` : got.why || 'Nothing more was found online.'; } catch (e) { m = e.message; } if (top()?.v === 'book' && top().id === id) drawBook(id); toast(m); },
-  hand: () => { draft = blank(); go({v: 'edit'}); }, shoot: d => { aim = {id: top().id, side: d.side}; picker.click(); },
+  ...G.acts, hand: () => { draft = blank(); go({v: 'edit'}); }, shoot: d => { aim = {id: top().id, side: d.side}; picker.click(); },
   edit: () => { const b = byId(top().id); draft = {...blank(), ...body(b), id: b.id, was: b.summary, wasR: b.reviews}; go({v: 'edit'}); }, stop: () => { if (busy) busy.job.stopped = true; busy = null; redrawAdd(); },
   lend: () => { lending = true; draw(); $('#l-to').focus(); },
   returned: async () => { const b = byId(top().id); if (await patch(b.id, {loan: null, loans: [...(b.loans || []), {to: b.loan.to, since: b.loan.since, back: today()}].slice(-50)})) toast('Welcome back on the shelf'); },
@@ -611,6 +632,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q') { ui.q = t.value; all = false; results(); }
   else if (t.id === 'paste') ui.paste = t.value;
   else if (d.th && draft) { (draft.thesis ||= {})[d.th] = t.value; if (d.th === 'defended' && t.value) { draft.year = t.value.slice(0, 4); const y = $('#e-year'); if (y) y.value = draft.year; } }
+  else if (d.g && draft) (draft.game ||= {})[d.g] = t.value;
   else if (d.d && draft && t.value !== '+') { draft[d.d] = t.type === 'checkbox' ? t.checked : t.value; if (d.d === 'summary') draft.summaryFrom = ''; if (d.d === 'kind') return drawEdit(); if (/title|authors|isbn/.test(d.d)) dup(); }
   else if (d.t != null) { picks.rows[d.t].title = t.value; countPicks(); } else if (d.w != null) picks.rows[d.w].authors = t.value;
 });
@@ -639,7 +661,7 @@ document.addEventListener('change', async e => {
   else if (d.s) { const name = clean(t.value, 60); if (!name) { t.value = shelfName(d.s); return; } if (await save(() => S.shelf({id: d.s, name, sort: shelves().findIndex(s => s.id === d.s)}))) toast('Shelf renamed'); }
 });
 document.addEventListener('submit', async e => {
-  e.preventDefault(); const id = e.target.id;
+  e.preventDefault(); const id = e.target.id; G.submit(id);
   if (id === 'login') { const b = $('.btn', e.target); b.disabled = true; try { await S.signIn($('#email').value.trim(), $('#password').value); $('#toast').hidden = true; await enter(); } catch (x) { b.disabled = false; toast(x.message); } }
   if (id === 'typed') typed($('#paste').value);
   if (id === 'review') savePicks();
@@ -661,12 +683,12 @@ document.addEventListener('submit', async e => {
 });
 
 /* ---- start ---- */
-function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) drawBook(t.id); else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
+function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) { const y = scrollY, typing = $('#piecename')?.value; drawBook(t.id); if (typing) $('#piecename').value = typing; if (scrollY !== y) scrollTo(0, y); } else if (G.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
 let turn = 0;
 async function refresh() {
   const n = ++turn; let d; try { d = await S.load(); } catch (e) { if (!ready) throw e; return; }
   if (n !== turn) return;                                     // a newer answer is on its way
-  books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors}; ready = true; changed();
+  books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || []}; ready = true; changed();
   if (!thesesRan) { thesesRan = true; const l = books.filter(b => isThesis(b) && thin(b) && !tried.has(b.id)).map(b => b.id); if (l.length) setTimeout(() => later(l), 1500); }
   if (!yearsRan) setTimeout(() => fillYears().catch(e => console.warn(e)), 3000);
   if (!sharp) { sharp = true; S.sharpen().then(ok => { if (ok) changed(); }).catch(e => console.warn(e)); }
@@ -675,7 +697,7 @@ let sharp = false;
 const door = inner => { app.innerHTML = `<header class="top"><div class="wrap row" style="display:flex"><h1>Our Library</h1>${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${LINES}</button>` : ''}</div></header><main class="page">${inner}</main>`; };
 // Links from the family home page and from shelf labels: ?item=<id> or ?shelf=<id>
 let wanted = null; try { const p = new URLSearchParams(location.search), id = p.get('item') || p.get('shelf') || ''; if (/^[\w-]{1,60}$/.test(id)) { wanted = {v: p.has('item') ? 'book' : 'shelf', id, from: p.get('from') === 'home'}; history.replaceState(null, '', location.pathname); } } catch { /* a normal start */ }
-const fill = d => { books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors}; ready = true; };
+const fill = d => { books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || []}; ready = true; };
 async function enter() {
   const old = await S.saved();
   if (old && old.people.some(p => p.id === S.me)) { // the saved copy first, the newest version right after it

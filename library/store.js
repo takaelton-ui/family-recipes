@@ -9,9 +9,9 @@ window.LibraryStore = (function () {
     for (let i = 0; ; i += 1000) { let q = sb.from(table).select('*'); for (const o of order) q = q.order(o); const rows = ok(await q.range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out; }
   }
   // Names in the app and names of the columns, where they differ.
-  const COL = { kind: 'kind', title: 'title', authors: 'authors', series: 'series', seriesNo: 'series_no', publisher: 'publisher', year: 'year', isbn: 'isbn', language: 'language', genre: 'genre', pages: 'pages', minP: 'min_players', maxP: 'max_players', mins: 'minutes', age: 'age', cover: 'cover_url', summary: 'summary', summaryFrom: 'summary_from', reviews: 'reviews', shelf: 'shelf_id', owner: 'owner_id', want: 'wish', notes: 'notes', loan: 'loan', loans: 'loans', played: 'played', added: 'added', thesis: 'thesis' };
-  const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k)) && !(s.noReviews && k === 'reviews') && !(s.noTheses && k === 'thesis')).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
-  const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : k === 'thesis' ? {} : '')])), readers: marks[r.id] || {} });
+  const COL = { kind: 'kind', title: 'title', authors: 'authors', series: 'series', seriesNo: 'series_no', publisher: 'publisher', year: 'year', isbn: 'isbn', language: 'language', genre: 'genre', pages: 'pages', minP: 'min_players', maxP: 'max_players', mins: 'minutes', age: 'age', cover: 'cover_url', summary: 'summary', summaryFrom: 'summary_from', reviews: 'reviews', shelf: 'shelf_id', owner: 'owner_id', want: 'wish', notes: 'notes', loan: 'loan', loans: 'loans', played: 'played', added: 'added', thesis: 'thesis', game: 'game' };
+  const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k)) && !(s.noReviews && k === 'reviews') && !(s.noTheses && k === 'thesis') && !(s.noGames && k === 'game')).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
+  const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : k === 'thesis' || k === 'game' ? {} : '')])), readers: marks[r.id] || {} });
   // Your own cover photos are private, so each needs a link that works for a day.
   const links = {}, late = {}, soft = new Set(); // soft: covers without a sharpened copy yet
   async function sign(covers) {
@@ -60,8 +60,8 @@ window.LibraryStore = (function () {
   }
   const Off = window.Offline;
   const s = {
-    me: null, older: false, noReviews: false, noTheses: false, offline: false,
-    saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; Object.assign(links, x.links); return x.d; },
+    me: null, older: false, noReviews: false, noTheses: false, noGames: false, offline: false,
+    saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; s.noGames = x.d.noGames !== false; Object.assign(links, x.links); return x.d; },
     session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
     signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
     signOut: async () => { await Off.clear(); ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
@@ -72,13 +72,14 @@ window.LibraryStore = (function () {
     fetch: async () => {
       const who = await sb.rpc('library_people'), members = who.error ? /library_people/.test(who.error.message) ? await all('members', ['sort', 'user_id']) : ok(who) : who.data;
       if (!members.some(m => m.user_id === s.me)) return { people: [], shelves: [], books: [], authors: {} };
-      const [shelves, items, marks, authors] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; })]);
+      const [shelves, items, marks, authors, rounds] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; }), all('library_rounds', ['day', 'id']).catch(e => { if (e.need) return null; throw e; })]);
       s.noReviews = items.length > 0 && !('reviews' in items[0]); // library-reviews.sql has not been run yet
       s.noTheses = items.length > 0 && !('thesis' in items[0]); // library-theses.sql has not been run yet
+      s.noGames = !rounds || (items.length > 0 && !('game' in items[0])); // library-games.sql has not been run yet
       s.older = !authors; // the database update for summaries and authors has not been run yet
       await sign(items.filter(x => !x.removed_at).map(x => x.cover_url));
       const by = {}; for (const m of marks) (by[m.item_id] ||= {})[m.user_id] = { s: m.status, r: m.stars };
-      return { people: members.map(m => ({ id: m.user_id, name: m.name })), shelves: shelves.filter(x => !x.removed_at).map(x => ({ id: x.id, name: x.name })), books: items.filter(x => !x.removed_at).map(x => item(x, by)), authors: Object.fromEntries((authors || []).map(a => [a.name, { about: a.about, from: a.about_from, url: a.about_url }])) };
+      return { people: members.map(m => ({ id: m.user_id, name: m.name })), shelves: shelves.filter(x => !x.removed_at).map(x => ({ id: x.id, name: x.name })), books: items.filter(x => !x.removed_at).map(x => item(x, by)), authors: Object.fromEntries((authors || []).map(a => [a.name, { about: a.about, from: a.about_from, url: a.about_url }])), rounds: (rounds || []).filter(r => !r.removed_at).map(r => ({ id: r.id, item: r.item_id, unit: r.unit, name: r.name, day: r.day, who: r.who || [], note: r.note, at: r.at })), noGames: s.noGames };
     },
     add: async xs => { for (let i = 0; i < xs.length; i += 200) ok(await sb.from('library_items').upsert(xs.slice(i, i + 200).map(x => ({ id: x.id, ...row(x) })))); },
     change: async (id, x) => { if (!ok(await sb.from('library_items').update(row(x)).eq('id', id).select('id')).length) throw new Error('This item is no longer there.'); },
@@ -102,6 +103,10 @@ window.LibraryStore = (function () {
     readPhoto: async images => (await ask({ images })).map(x => s.noReviews && x.reviews ? { ...x, summary: [x.summary, x.reviews].filter(Boolean).join('\n\n'), reviews: '' } : x),
     // The new photo reader knows theses. The older one reads at least the title, author and ISBN.
     readThesis: async images => { try { return (await ask({ thesis: images }))[0] || {}; } catch (e) { if (!/cannot be read. Try another/.test(e.message)) throw e; s.oldReader = true; const x = (await ask({ images })).filter(x => x.kind !== 'game'), one = x[0] || {}; for (const y of x) for (const k in y) one[k] ||= y[k]; return one; } },
+    addRound: async r => { ok(await sb.from('library_rounds').upsert({ id: r.id, item_id: r.item, unit: r.unit || '', name: r.name, day: r.day, who: r.who, note: r.note || '' })); },
+    hideRound: async (id, on) => { ok(await sb.from('library_rounds').update({ removed_at: on ? new Date().toISOString() : null }).eq('id', id)); },
+    // The new photo reader knows game boxes. The older one reads at least the name, players and age.
+    readBox: async images => { try { return (await ask({ box: images }))[0] || {}; } catch (e) { if (!/cannot be read. Try another/.test(e.message)) throw e; s.oldReader = true; const l = (await ask({ images })).filter(x => x.kind === 'game'), one = l[0] || {}; for (const y of l) for (const k in y) one[k] ||= y[k]; return { title: one.title, publisher: one.publisher, minP: one.minP, maxP: one.maxP, mins: one.mins, age: one.age, summary: one.summary }; } },
     findThesis: async x => { try { return (await ask({ findThesis: x }, true)); } catch (e) { if (/cannot be read. Try another/.test(e.message)) { s.oldReader = true; return {}; } return { why: e.message }; } },
     split: async text => (await ask({ split: text }))[0], readList: (text, kind) => ask({ text, kind }), readGame: game => ask({ game })
   };

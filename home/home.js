@@ -37,6 +37,7 @@
   }
   async function library() {
     const [items, shelves] = await Promise.all([all('library_items', 'id,kind,title,authors,series,shelf_id,wish,loan,min_players,max_players,minutes,cover_url,removed_at', ['id']), all('library_shelves', 'id,name,removed_at', ['sort', 'id'])]);
+    if (items.some(x => x.kind === 'game')) { const { data } = await sb.from('library_items').select('id,game').eq('kind', 'game'); for (const g of data || []) { const x = items.find(y => y.id === g.id); if (x) x.inside = ((g.game || {}).inside || []).flatMap(u => [u.name, u.nl]).filter(Boolean).join(' '); } } // the games inside a box; nothing when that update has not run
     const n = await sb.from('game_nights').select('*').eq('day', today()); // error: the database update has not run yet
     const n0 = Math.floor(Date.now() / 864e5), mine = items.filter(x => !x.removed_at && !x.wish && x.kind !== 'game' && x.cover_url).sort((a, b) => String(b.cover_url).startsWith('photo:') - String(a.cover_url).startsWith('photo:')), own = mine.filter(x => x.cover_url.startsWith('photo:')), from = own.length > 2 ? own : mine, three = from.length > 2 ? [0, 1, 2].map(i => from[(n0 * 3 + i) % from.length]) : from;
     let url = {}; try { url = (await window.Photos.links(sb, three.filter(x => x.cover_url.startsWith('photo:')).map(x => x.cover_url.slice(6)))).out; } catch (e) { console.error(e); }
@@ -125,7 +126,7 @@
     }
     if (L) {
       const shelf = id => L.shelves.find(s => s.id === id)?.name, item = x => row(LIB + 'item=' + x.id, x.kind === 'game' ? 'game' : 'book', x.title, [x.kind === 'game' ? play(x) : x.authors, x.wish ? 'Wish list' : x.loan ? 'Lent to ' + x.loan.to : shelf(x.shelf_id)].filter(Boolean).join(' · '));
-      for (const [k, label] of [['book', 'Books'], ['thesis', 'PhD theses'], ['game', 'Games']]) put(label, L.items.filter(x => x.kind === k && fits([x.title, x.authors, x.series])).sort(first(x => x.title)), item);
+      for (const [k, label] of [['book', 'Books'], ['thesis', 'PhD theses'], ['game', 'Games']]) put(label, L.items.filter(x => x.kind === k && fits([x.title, x.authors, x.series, x.inside])).sort(first(x => x.title)), item);
       put('Shelves', L.shelves.filter(s => fits([s.name])), s => row(LIB + 'shelf=' + s.id, 'book', s.name, 'Shelf'));
     }
     return out;
