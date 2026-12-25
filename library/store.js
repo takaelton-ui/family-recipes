@@ -9,9 +9,9 @@ window.LibraryStore = (function () {
     for (let i = 0; ; i += 1000) { let q = sb.from(table).select('*'); for (const o of order) q = q.order(o); const rows = ok(await q.range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out; }
   }
   // Names in the app and names of the columns, where they differ.
-  const COL = { kind: 'kind', title: 'title', authors: 'authors', series: 'series', seriesNo: 'series_no', publisher: 'publisher', year: 'year', isbn: 'isbn', language: 'language', genre: 'genre', pages: 'pages', minP: 'min_players', maxP: 'max_players', mins: 'minutes', age: 'age', cover: 'cover_url', summary: 'summary', summaryFrom: 'summary_from', reviews: 'reviews', shelf: 'shelf_id', owner: 'owner_id', want: 'wish', notes: 'notes', loan: 'loan', loans: 'loans', played: 'played', added: 'added' };
-  const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k)) && !(s.noReviews && k === 'reviews')).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
-  const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : '')])), readers: marks[r.id] || {} });
+  const COL = { kind: 'kind', title: 'title', authors: 'authors', series: 'series', seriesNo: 'series_no', publisher: 'publisher', year: 'year', isbn: 'isbn', language: 'language', genre: 'genre', pages: 'pages', minP: 'min_players', maxP: 'max_players', mins: 'minutes', age: 'age', cover: 'cover_url', summary: 'summary', summaryFrom: 'summary_from', reviews: 'reviews', shelf: 'shelf_id', owner: 'owner_id', want: 'wish', notes: 'notes', loan: 'loan', loans: 'loans', played: 'played', added: 'added', thesis: 'thesis' };
+  const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k)) && !(s.noReviews && k === 'reviews') && !(s.noTheses && k === 'thesis')).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
+  const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : k === 'thesis' ? {} : '')])), readers: marks[r.id] || {} });
   // Your own cover photos are private, so each needs a link that works for a day.
   const links = {}, late = {}, soft = new Set(); // soft: covers without a sharpened copy yet
   async function sign(covers) {
@@ -60,7 +60,7 @@ window.LibraryStore = (function () {
   }
   const Off = window.Offline;
   const s = {
-    me: null, older: false, noReviews: false, offline: false,
+    me: null, older: false, noReviews: false, noTheses: false, offline: false,
     saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; Object.assign(links, x.links); return x.d; },
     session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
     signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
@@ -74,6 +74,7 @@ window.LibraryStore = (function () {
       if (!members.some(m => m.user_id === s.me)) return { people: [], shelves: [], books: [], authors: {} };
       const [shelves, items, marks, authors] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; })]);
       s.noReviews = items.length > 0 && !('reviews' in items[0]); // library-reviews.sql has not been run yet
+      s.noTheses = items.length > 0 && !('thesis' in items[0]); // library-theses.sql has not been run yet
       s.older = !authors; // the database update for summaries and authors has not been run yet
       await sign(items.filter(x => !x.removed_at).map(x => x.cover_url));
       const by = {}; for (const m of marks) (by[m.item_id] ||= {})[m.user_id] = { s: m.status, r: m.stars };
@@ -99,6 +100,9 @@ window.LibraryStore = (function () {
     author: async (name, a) => { if (s.older) return; ok(await sb.from('library_authors').upsert({ name, about: a.about || '', about_from: a.from || '', about_url: a.url || '' })); },
     // Without a place for reviews in the database they stay part of the text, so nothing is lost.
     readPhoto: async images => (await ask({ images })).map(x => s.noReviews && x.reviews ? { ...x, summary: [x.summary, x.reviews].filter(Boolean).join('\n\n'), reviews: '' } : x),
+    // The new photo reader knows theses. The older one reads at least the title, author and ISBN.
+    readThesis: async images => { try { return (await ask({ thesis: images }))[0] || {}; } catch (e) { if (!/cannot be read. Try another/.test(e.message)) throw e; s.oldReader = true; const x = (await ask({ images })).filter(x => x.kind !== 'game'), one = x[0] || {}; for (const y of x) for (const k in y) one[k] ||= y[k]; return one; } },
+    findThesis: async x => { try { return (await ask({ findThesis: x }, true)); } catch (e) { if (/cannot be read. Try another/.test(e.message)) { s.oldReader = true; return {}; } return { why: e.message }; } },
     split: async text => (await ask({ split: text }))[0], readList: (text, kind) => ask({ text, kind }), readGame: game => ask({ game })
   };
   return s;
@@ -126,7 +130,28 @@ window.BookSearch = (function () {
     return w.length ? w.some(x => y.includes(x)) : u === t;
   }
   async function full(b) { if (!b) return null; const { work, first, ...x } = b; if (work) { const w = await get('https://openlibrary.org' + work + '.json'); x.summary = tidy(w && w.description); x.summaryFrom = x.summary ? 'Open Library' : ''; } return x; }
+  // PhD theses: OpenAlex knows most of them by DOI or title, Crossref has the basics. Neither needs a key.
+  const doi = v => ((/10\.\d{4,9}\/[^\s"<>]+/.exec(String(v || '')) || [''])[0]).replace(/[).,;]+$/, '');
+  const PICK = 'id,doi,title,publication_year,language,authorships,open_access,locations,keywords,primary_topic,abstract_inverted_index,type';
+  const unfold = inv => { const w = []; for (const k in inv || {}) for (const i of inv[k]) if (i < 5000) w[i] = k; return w.filter(Boolean).join(' ').replace(/^(abstract|summary)[:.\s]+/i, '').trim(); };
+  const degree = d => { const a = (d.authorships || [])[0] || {}, inst = (a.institutions || [])[0], raw = a.raw_affiliation_strings || [], uni = (inst && inst.display_name) || raw.find(x => /universit|hochschule|école/i.test(x)) || '', free = (d.locations || []).map(l => l.pdf_url).find(Boolean) || (d.open_access || {}).oa_url || '';
+    return { title: d.title || '', authors: (a.author || {}).display_name || '', year: String(d.publication_year || ''), language: lang(d.language), summary: unfold(d.abstract_inverted_index), summaryFrom: d.abstract_inverted_index ? 'the abstract' : '',
+      thesis: { uni, group: raw.find(x => x !== uni && /group|department|chair|faculty|school|institute|laborator|centre|center|vakgroep|afdeling/i.test(x) && x.length < 120) || '', doi: doi(d.doi), link: /^https:/.test(free) ? free : '', field: ((d.primary_topic || {}).field || {}).display_name || '', topics: [...(d.keywords || [])].sort((x, y) => y.score - x.score).slice(0, 5).map(k => k.display_name).join(', ') } }; };
   return {
+    doi,
+    // { title, authors, year, language, summary, thesis: {...} }, or null when no register has it.
+    async thesis(b) {
+      const n = doi(b.doi); let seen = false;
+      if (n) {
+        const d = await get(`https://api.openalex.org/works/doi:${encodeURIComponent(n)}?select=${PICK}`); if (d) seen = true; if (d && d.title) return degree(d);
+        const c = await get('https://api.crossref.org/works/' + encodeURIComponent(n)), m = c && c.message; if (c) seen = true;
+        if (m && m.title && m.title[0]) { const a = (m.author || [])[0] || {}; return { title: m.title[0], authors: [a.given, a.family].filter(Boolean).join(' '), year: String((((m.approved || m.issued || {})['date-parts'] || [[]])[0] || [])[0] || ''), language: lang(m.language), summary: '', summaryFrom: '', thesis: { uni: ((m.institution || [])[0] || {}).name || m.publisher || '', doi: n } }; }
+      }
+      const words = String(b.title || '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+      if (words.length > 5) { const o = await get(`https://api.openalex.org/works?filter=title.search:${encodeURIComponent(words)},type:dissertation&per-page=5&select=${PICK}`); if (o) seen = true; const hit = ((o && o.results) || []).map(degree).find(x => same(x, b.title, b.authors)); if (hit) return hit; }
+      if (!seen) throw new Error('The thesis register could not be reached. Try again later.');
+      return null;
+    },
     async isbn(n) {
       const o = await get(`https://openlibrary.org/search.json?limit=1&fields=${F}&isbn=${n}`), d = o && (o.docs || [])[0];
       if (d) return { ...await full(open(d)), isbn: n };
