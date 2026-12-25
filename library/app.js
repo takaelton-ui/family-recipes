@@ -117,7 +117,7 @@ function results() {
     const m = new Map(); if (ui.group === 'shelf' || ui.kind === 'game') shelves().forEach(s => m.set(s.name, [])); 
     for (const b of list) { const k = key(b); m.has(k) || m.set(k, []); m.get(k).push(b); }
     let g = [...m].filter(x => x[1].length); if (ui.group !== 'shelf' && ui.kind !== 'game') g.sort((a, b) => a[0].localeCompare(b[0]));
-    html = g.map(([k, l]) => `<section class="grp"><h2>${h(k)} <span class="soft">${l.length}</span></h2>${ui.look === 'spines' ? `<div class="case">${ui.kind === 'game' ? boxes(l) : l.map(spine).join('')}</div>` : ui.look === 'covers' ? `<div class="wall">${l.map(front).join('')}</div>` : l.map(line).join('')}</section>`).join('');
+    html = g.map(([k, l]) => `<section class="grp"><h2>${h(k)} <span class="soft">${l.length}</span></h2>${k === 'No shelf yet' ? '<button class="btn second toshelf" data-a="place">Put these on a shelf</button>' : ''}${ui.look === 'spines' ? `<div class="case">${ui.kind === 'game' ? boxes(l) : l.map(spine).join('')}</div>` : ui.look === 'covers' ? `<div class="wall">${l.map(front).join('')}</div>` : l.map(line).join('')}</section>`).join('');
   }
   el.innerHTML = html + (total > list.length ? `<button class="btn second" data-a="all">Show all ${total}</button>` : '');
 }
@@ -386,10 +386,28 @@ async function savePicks() {
 /* ---- settings ---- */
 // One shelf, also opened by the QR code on its label.
 const shelfLabel = s => FamilyApps.label([{a: s.name, place: 'Shelves', qr: location.origin + '/family-recipes/library/?shelf=' + s.id}]);
+/* ---- put several books on a shelf in one go ---- */
+let place = null; // {to, on: ticked ids, q, all}
+const placeList = () => { const q = fold(place.q).split(' ').filter(Boolean); return books.filter(b => !b.want && (place.all || !shelfName(b.shelf)) && !(place.to && b.shelf === place.to)).filter(b => q.every(w => fold(b.title + ' ' + b.authors).includes(w))).sort(order); };
+function placeRows() {
+  const l = placeList(), el = $('#placelist'); if (!el) return;
+  el.innerHTML = l.map(b => `<label class="li pick"><span class="mini" style="${cloth(b)}">${pic(b)}</span><span><b>${h(b.title)}</b><span class="soft">${h([isGame(b) ? play(b) : b.authors, shelfName(b.shelf) ? 'Now on ' + shelfName(b.shelf) : ''].filter(Boolean).join(' · '))}</span></span><input type="checkbox" data-pick="${h(b.id)}"${place.on.has(b.id) ? ' checked' : ''}></label>`).join('') || `<p class="soft" style="padding:18px 0">${place.q ? 'Nothing matches. Try fewer words.' : 'Every book and game has a place.'}</p>`;
+  placeCount();
+}
+function placeCount() {
+  const n = place.on.size, l = placeList(), full = l.length && l.every(b => place.on.has(b.id)), t = $('#tickall'), go = $('#placego'); if (!go) return;
+  t.hidden = !l.length; t.textContent = full ? 'Untick all' : `Tick all ${l.length}`; go.disabled = !n || !place.to; go.textContent = !n ? 'Tick the books first' : !place.to ? 'Choose a shelf' : `Put ${n} on ${shelfName(place.to)}`;
+}
+function drawPlace() {
+  app.innerHTML = bar('Put on a shelf') + `<main class="page place"><p class="soft">Tick everything that stands in the same place, then choose the shelf below.</p>
+  <input id="placeq" type="search" placeholder="Search" aria-label="Search books and games" value="${h(place.q)}" autocomplete="off"><div class="row"><label class="row" style="justify-content:flex-start;gap:10px"><input type="checkbox" id="placeall"${place.all ? ' checked' : ''}>Also show what has a shelf</label><button class="link" id="tickall" data-a="tickall"></button></div>
+  <div id="placelist"></div><div class="foot"><label class="f">Shelf<select id="place-shelf">${shelfOpts(place.to).replace('No shelf yet', 'Choose a shelf')}</select></label><button class="btn" id="placego" data-a="placego"></button></div></main>`;
+  placeRows();
+}
 function drawShelf(id) {
   const s = shelves().find(x => x.id === id); if (!s) { app.innerHTML = bar('Shelf') + '<main class="page"><p>This shelf was removed.</p></main>'; return; }
   const l = books.filter(b => b.shelf === id && !b.want).sort(order);
-  app.innerHTML = bar(s.name) + `<main class="page"><div><p class="soft" style="padding-bottom:10px">${l.length ? `${l.length} ${l.length === 1 ? 'title' : 'titles'}` : 'Nothing on this shelf yet. Open a book or game, tap Edit and choose this shelf.'}</p>${l.map(line).join('')}</div>${window.FamilyApps?.label && FamilyApps.may('labels') ? `<a class="btn second" style="text-decoration:none" href="${h(shelfLabel(s))}">Print a label with a QR code</a><p class="soft">Scan the code on the shelf with your phone’s camera to see this list.</p>` : ''}</main>`;
+  app.innerHTML = bar(s.name) + `<main class="page"><div><p class="soft" style="padding-bottom:10px">${l.length ? `${l.length} ${l.length === 1 ? 'title' : 'titles'}` : 'Nothing on this shelf yet.'}</p>${l.map(line).join('')}</div><button class="btn second" data-a="place" data-id="${h(s.id)}">Add books to this shelf</button>${window.FamilyApps?.label && FamilyApps.may('labels') ? `<a class="btn second" style="text-decoration:none" href="${h(shelfLabel(s))}">Print a label with a QR code</a><p class="soft">Scan the code on the shelf with your phone’s camera to see this list.</p>` : ''}</main>`;
 }
 function drawSettings() {
   const n = id => books.filter(b => b.shelf === id && !b.want).length;
@@ -445,8 +463,9 @@ async function csv() {
 /* ---- moving around ---- */
 function draw() {
   const t = top(); if (!t) return drawHome();
-  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else { stack = []; drawHome(); }
+  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else { stack = []; drawHome(); }
 }
+document.addEventListener('input', e => { if (e.target.id === 'placeq' && place) { place.q = e.target.value; placeRows(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'q' && !ui.q) setTimeout(() => { if (!top()) results(); }, 250); });
 let homeY = 0;
 const go = s => { if (!stack.length) homeY = scrollY; lending = false; stack.push(s); draw(); scrollTo(0, 0); };
@@ -476,6 +495,16 @@ const does = {
   rate: d => { const b = byId(top().id), r = b.readers?.[S.me] || {}, n = +d.n; mark(b, {s: 'read', r: r.r === n ? 0 : n}); },
   remove: async () => { const id = top().id; if (await save(() => S.hide(id, true))) { back(); toast('Removed', 'Undo', () => save(() => S.hide(id, false))); } },
   shelf: d => go({v: 'shelf', id: d.id}),
+  place: d => { place = {to: d.id || '', on: new Set(), q: '', all: !!d.id && !books.some(b => !b.want && !shelfName(b.shelf))}; go({v: 'place'}); },
+  tickall: () => { const l = placeList(), full = l.every(b => place.on.has(b.id)); for (const b of l) full ? place.on.delete(b.id) : place.on.add(b.id); placeRows(); },
+  placego: async () => {
+    const to = place.to, name = shelfName(to), go = $('#placego'), was = new Map(), todo = [...place.on].map(byId).filter(b => b && b.shelf !== to); if (!name || !todo.length) return; go.disabled = true; let why = '';
+    for (const b of todo) { go.textContent = `Saving ${was.size + 1} of ${todo.length}…`; try { await S.change(b.id, {shelf: to}); was.set(b.id, b.shelf || ''); } catch (e) { why = e.message; break; } }
+    for (const id of was.keys()) place.on.delete(id); await refresh(); const more = books.some(b => !b.want && !shelfName(b.shelf));
+    if (top()?.v === 'place') { if (!why && !more) stack.pop(); place.q = ''; draw(); scrollTo(0, 0); }
+    if (!was.size) return toast('Not saved. ' + why);
+    toast(`${was.size} on ${name}.${why ? ` ${todo.length - was.size} not saved: ${why}` : ''}`, 'Undo', async () => { for (const [id, old] of was) if (!await save(() => S.change(id, {shelf: old}))) break; await refresh(); draw(); });
+  },
   dropshelf: async d => { const x = shelves().find(s => s.id === d.id), sort = shelves().indexOf(x); if (await save(() => S.hideShelf(d.id))) { drawSettings(); toast('Shelf removed. Everything on it is kept.', 'Undo', async () => { if (await save(() => S.shelf({...x, sort}))) draw(); }); } },
   csv,
   lookup: async (d, el) => {
@@ -509,6 +538,9 @@ document.addEventListener('change', async e => {
     } catch (x) { say(x.message); } t.value = '';
   }
   else if (t.id === 'e-shelf' && t.value === '+') askShelf(t, id => { if (draft) draft.shelf = id; });
+  else if (t.id === 'place-shelf') { if (t.value === '+') askShelf(t, id => { if (place) { place.to = id; setTimeout(placeRows); } }); else { place.to = t.value; for (const id of place.on) if (byId(id)?.shelf === place.to) place.on.delete(id); placeRows(); } }
+  else if (t.id === 'placeall') { place.all = t.checked; placeRows(); }
+  else if (d.pick) { t.checked ? place.on.add(d.pick) : place.on.delete(d.pick); placeCount(); }
   else if (t.id === 'p-shelf') { if (t.value === '+') askShelf(t, id => { if (picks) picks.shelf = id; }); else picks.shelf = t.value; }
   else if (d.n2 != null) { picks.rows[d.n2].kind = t.value; drawReview(); }
   else if (t.id === 'p-want') picks.want = t.checked; else if (d.k != null) { picks.rows[d.k].on = t.checked; countPicks(); }

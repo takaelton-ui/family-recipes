@@ -98,6 +98,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 .kinds{justify-content:center;gap:34px}.kinds button{font-size:28px;font-weight:400;min-height:50px;border-bottom-width:2px}.kinds [aria-pressed=true]{border-color:var(--gold)}.search{max-width:none;background:none;border-bottom:1px solid #fff;padding:0;color:#fff}.search input{color:#fff;font-size:18px}.search input::placeholder{color:#ecd3d8}.search:focus-within{outline:0;border-bottom:2px solid var(--gold)}.search input::-webkit-search-cancel-button{filter:grayscale(1) invert(1)}
 .tools{padding-top:20px;gap:8px}.tools select,.tools button{min-height:46px;border-radius:12px}.grp h2{font-size:clamp(34px,9.500vw,46px);font-weight:400;padding-top:8px}
 .wall{grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);margin-inline:-20px;border-block:1px solid var(--line)}.face{background:var(--band);height:100%;min-height:236px;display:grid;place-items:center;padding:24px 14px;transition:background .3s}.face .cover{width:auto;height:190px;aspect-ratio:2/3;box-shadow:0 12px 22px #24111540;transition:transform .5s cubic-bezier(.2,.8,.2,1)}.face:hover .cover{transform:translateY(-8px) scale(1.03)}.face .cover.lid{aspect-ratio:1;height:160px}.face .cover.real{padding:0;height:auto;aspect-ratio:auto}.face .cover.real img{height:190px;width:auto;max-width:100%;object-fit:contain}.face .cover b{font-size:17px}
+.toshelf{margin:2px 0 14px}.pick{cursor:pointer}.pick input{width:28px;height:28px;min-height:0;accent-color:light-dark(#4a1428,#e9b558);margin:0 4px}.pick:has(:checked){background:light-dark(#f7efe4,#2b2320);box-shadow:-20px 0 light-dark(#f7efe4,#2b2320),20px 0 light-dark(#f7efe4,#2b2320)}.pick{align-items:center}.pick input,.pick>span:nth-child(2){align-self:center}.place .foot{border-top:1px solid var(--line);box-shadow:-20px 0 var(--bg),20px 0 var(--bg);display:grid;gap:10px;z-index:3}
 .li{grid-template-columns:62px minmax(0,1fr) auto;min-height:100px}.li .mini{width:62px;height:88px}.li b{font-size:22px}
 .tabs{background:linear-gradient(180deg,#5e1226 0,#2c0711 34px,#1d040b 36px);border-top:1px solid #7d3a4b}.tabs button{color:#ecd3d8;font-weight:500;font-size:14px}.tabs [aria-current]{color:var(--gold)}.tabs .fab{background:linear-gradient(140deg,#fbe3ab,#e2a94a 60%,#c98f35);color:#17171a;border-radius:26px;height:52px;font-weight:600}
 .bar h1{font-size:28px}.btn{border-radius:14px;min-height:58px}.btn.plain{border-radius:0}.panel{border-radius:18px;padding:22px 20px}.panel.lead{background:linear-gradient(150deg,#7a1a35,#3b0a18);color:#fff}.panel.lead .btn{background:#f3cf86;color:#17171a;font-size:19px}.seg{border-radius:12px;overflow:hidden}input,select,textarea{border-radius:10px}input[type=checkbox]{border-radius:0}
@@ -119,7 +120,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <script src="../look/photos.js?v=4b181672"></script>
 <script src="../look/steps.js?v=b0a535a8"></script>
 <script src="store.js?v=5a0f0c4e"></script>
-<script src="app.js?v=9be9e02f"></script>
+<script src="app.js?v=8a232bd5"></script>
 <script>addEventListener('error',e=>{if(e.target.tagName==='IMG'){const c=e.target.closest('.real');if(c)c.classList.remove('real');e.target.remove()}},true)</script>
 </body>
 </html>
