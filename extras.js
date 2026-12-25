@@ -173,7 +173,63 @@
       return bar('Special ingredients') + `<main class="page wide shops"><p>Shops in the Netherlands for what Albert Heijn may not have. Tap an ingredient to see where to look and to save a link.</p>${m.map(([k, xs]) => `<section><h2>${k[0]}</h2>${xs.length ? `<div class="tags">${xs.sort((a, b) => b[1].ids.length - a[1].ids.length).slice(0, 14).map(([id, u]) => `<button data-do="item" data-k="${esc(id)}">${esc(u.item.en)}</button>`).join('')}</div>` : ''}<ul>${k[2].map(x => shopLine(x)).join('')}</ul></section>`).join('')}<p class="muted">Shops change their opening hours and what they sell, so check before you go.</p></main>`;
     };
     acts.toko = () => go('toko');
-    return { views, acts, forms, watch, tools, stage, timed, onTurn, useTimes, clip, foodBox, keepWeb, EXTRA, fromPost, readText, special, tip, post };
+
+    // ---------- steps for recipes that only have a video or a link: read them all, then approve one by one ----------
+    const FK = 'steps-to-approve', STALE = /\s*(The (full )?method is in the video\.|Only a video was saved in OneNote\.|The steps were not in the note, see the video\.)/g;
+    let drafts = {}; try { drafts = JSON.parse(localStorage.getItem(FK)) || {}; } catch (e) { drafts = {}; }
+    const keepDrafts = () => { try { localStorage.setItem(FK, JSON.stringify(drafts)); } catch (e) { /* no room: they stay until the app closes */ } };
+    const bare = () => db.recipes.filter(r => !r.steps.length && (Web.youtube(r.video_url) || r.source_url)), ready = () => bare().filter(r => drafts[r.id] && drafts[r.id].steps), failed = () => bare().filter(r => drafts[r.id] && drafts[r.id].why), toRead = () => bare().filter(r => !drafts[r.id]);
+    const merged = r => { const d = drafts[r.id]; return { ...JSON.parse(JSON.stringify(r)), ingredients: r.ingredients.length ? r.ingredients : d.ingredients, steps: d.steps, servings: r.servings || d.servings, minutes: r.minutes || d.minutes, category: r.category || d.category, cuisine: r.cuisine || d.cuisine, notes: [(r.notes || '').replace(STALE, '').trim(), d.notes].filter(Boolean).join('\n\n') }; };
+    const amount = i => [i.amount, i.unit].filter(Boolean).join(' ');
+    async function readOne(r) {
+      const v = Web.youtube(r.video_url); let x;
+      if (v) x = c.fromAI(await S.readRecipe({ video: 'https://www.youtube.com/watch?v=' + v.id }), { video_url: r.video_url });
+      else { const page = await S.fetchPage(r.source_url), w = Web.read(page.html, page.url); x = w && w.steps.length ? { ...w, steps: w.steps.map(s => ({ text: s.text })), notes: '' } : c.fromAI(await S.readRecipe({ text: Web.text(page.html) }), {}); }
+      if (!x.steps.length) throw new Error('No steps were found in this.');
+      return { steps: x.steps, ingredients: x.ingredients || [], servings: x.servings || null, minutes: x.minutes || null, category: x.category || '', cuisine: x.cuisine || '', notes: x.notes || '', from: v ? 'video' : 'page' };
+    }
+    const fillText = w => w.stop ? 'Stopping after the ones it is reading now…' : `Reading ${w.done + 1 > w.all ? w.all : w.done + 1} of ${w.all}. Keep this screen open.`;
+    function fillShow() { if (top().v !== 'fill') return; const w = ui.fill, b = $('#fillsay'); if (w && !w.over && b && $('.approve')) { b.textContent = fillText(w); const l = $('#fillleft'); if (l) l.textContent = leftText(); } else again(); } // do not redraw a recipe that someone is reading
+    const leftText = () => { const k = ready().length; return k === 1 ? '1 to approve' : k + ' to approve'; };
+    acts.fill = () => { ui.fillAt = ''; return go('fill'); };
+    acts.fillstop = () => { if (ui.fill) ui.fill.stop = true; fillShow(); };
+    acts.fillagain = () => { for (const r of failed()) delete drafts[r.id]; keepDrafts(); return acts.fillall(); };
+    acts.fillall = async () => {
+      if (ui.fill && !ui.fill.over) return; const todo = toRead(), w = ui.fill = { all: todo.length, done: 0 }; let lock = null;
+      const hold = async () => { try { if (!document.hidden && !w.over) lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may turn off */ } };
+      hold(); document.addEventListener('visibilitychange', hold); fillShow();
+      const work = async () => { while (todo.length && !w.stop) { const r = todo.shift(); let d;
+        try { d = await readOne(r); } catch (e) { const m = String(e.message || e); if (/quota|limit|exhausted|refused the key|not connected|failed to (fetch|send)|load failed|network/i.test(m)) { w.why = m; w.stop = true; break; } d = { why: m.slice(0, 200) }; }
+        drafts[r.id] = d; w.done++; keepDrafts(); fillShow(); } };
+      await Promise.all([work(), work()]); w.over = true; document.removeEventListener('visibilitychange', hold); if (lock) lock.release().catch(() => { }); if (top().v === 'fill' && $('.approve')) { const b = $('#fillrun'); if (b) b.remove(); } else fillShow();
+    };
+    const nextUp = () => { const xs = ready(), i = xs.findIndex(r => r.id === ui.fillAt); return xs[i < 0 ? 0 : i]; };
+    acts.fillnext = () => { const xs = ready(), i = xs.findIndex(r => r.id === ui.fillAt); ui.fillAt = xs[(Math.max(0, i) + 1) % xs.length].id; again(); scrollTo(0, 0); };
+    acts.fillok = async b => {
+      const r = find(b.dataset.id); if (!r || !drafts[r.id]) return; const xs = ready(), n = xs[xs.findIndex(x => x.id === r.id) + 1]; b.disabled = true;
+      try { await S.save(merged(r), r.id); } catch (e) { b.disabled = false; throw e; }
+      delete drafts[r.id]; keepDrafts(); await reload(); ui.fillAt = n ? n.id : ''; toast('Saved: ' + r.title); if (top().v === 'fill') { again(); scrollTo(0, 0); }
+    };
+    acts.filledit = b => { const r = find(b.dataset.id); c.openDraft({ ...merged(r), warn: 'Google AI filled this in. Compare it with the ' + (drafts[r.id].from === 'video' ? 'video' : 'page') + ' before you save.' }, true); };
+    acts.fillno = async b => { const r = find(b.dataset.id); if (!(await ask('Throw these steps away?', 'The recipe itself stays as it is. You can have it read again later.', 'Throw away', 'Keep them'))) return; drafts[r.id] = { why: 'You threw the steps away.' }; keepDrafts(); ui.fillAt = ''; again(); scrollTo(0, 0); };
+    const fillButton = () => { const k = bare().length; return S.demo || !k ? '' : `<button class="btn" data-do="fill">${ready().length ? leftText() + ' with new steps' : `Fill in the steps of ${k === 1 ? '1 recipe' : k + ' recipes'}`}</button>`; };
+    views.fill = () => {
+      const w = ui.fill, run = w && !w.over, r = nextUp(), left = toRead().length, bad = failed(), xs = ready(); if (r) ui.fillAt = r.id;
+      const status = run ? `<div class="fillrun" id="fillrun"><p role="status" id="fillsay">${fillText(w)}</p><button class="link" data-do="fillstop">Stop</button></div>` : w && w.why ? `<p class="warn">Stopped: ${esc(w.why)} What was read is kept. You can continue later.</p>` : '';
+      let body;
+      if (r) { const m = merged(r), d = drafts[r.id], v = Web.youtube(r.video_url), own = r.ingredients.length > 0;
+        body = `<article class="approve"><p class="muted"><span id="fillleft">${leftText()}</span>${xs.length > 1 ? ` · <button class="link" data-do="fillnext">Next one</button>` : ''}</p><h2>${esc(r.title)}</h2>
+          <p><a href="${esc(v ? 'https://www.youtube.com/watch?v=' + v.id : r.source_url)}" target="_blank" rel="noopener noreferrer">${v ? 'Watch the video' : 'Open the page'} to compare</a></p>
+          <h3>Ingredients</h3><p class="muted">${own ? 'These were already in your recipe and stay the same.' : 'New, read from the ' + d.from + '.'}</p><ul class="fillin">${m.ingredients.map(i => 'head' in i ? `<li class="head">${esc(i.head)}</li>` : `<li><b>${esc(amount(i))}</b> ${esc(i.en || i.nl)}${i.note ? `, ${esc(i.note)}` : ''}</li>`).join('') || '<li>None found.</li>'}</ul>
+          <h3>New steps</h3><ol class="marks">${m.steps.map((x, i) => `<li style="--c:${TONES[i % TONES.length]}"><header><b class="foil" aria-hidden="true">${i + 1}</b>${x.from != null ? `<span>${clock(x.from)}${x.to ? ' to ' + clock(x.to) : ''}</span>` : ''}</header><div class="txt">${stepText(words(x.text))}</div></li>`).join('')}</ol>
+          ${d.notes ? `<h3>Tips</h3><p>${esc(d.notes)}</p>` : ''}
+          <div class="fillbtns"><button class="btn second" data-do="filledit" data-id="${esc(r.id)}">Change something first</button><button class="link" data-do="fillno" data-id="${esc(r.id)}">Throw these steps away</button></div></article><div class="dock"><button class="btn" data-do="fillok" data-id="${esc(r.id)}">Approve and save</button></div>`;
+      } else body = run ? '<p class="lede">The first recipe appears here in a minute or two.</p>' : left ? '' : `<p class="lede" role="status">${bad.length ? 'Everything that could be read is done.' : 'All done. Every recipe with a video or link has its steps.'}</p>`;
+      const start = !run && left ? `<p class="lede">Google AI ${r ? 'can still read' : 'reads the video or page of'} ${left === 1 ? '1 recipe' : left + ' recipes'}${r ? '' : ' and writes down the steps'}. ${r ? '' : 'You approve each recipe before anything is saved. It takes about a minute per video, and you can stop and go on later on this phone or computer.'}</p><button class="btn${r ? ' second' : ''}" data-do="fillall">${r || w ? 'Read the other ' + left : 'Start reading'}</button>` : '';
+      const trouble = !run && bad.length ? `<section><h2>Not read</h2><ul class="fillbad">${bad.map(x => `<li><button class="link" data-do="open" data-id="${esc(x.id)}">${esc(x.title)}</button><small>${esc(drafts[x.id].why)}</small></li>`).join('')}</ul><button class="btn second" data-do="fillagain">Try these again</button></section>` : '';
+      return bar('Steps to approve') + `<main class="page">${status}${r ? '' : start}${body}${r ? start : ''}${trouble}</main>`;
+    };
+    return { fillButton, views, acts, forms, watch, tools, stage, timed, onTurn, useTimes, clip, foodBox, keepWeb, EXTRA, fromPost, readText, special, tip, post };
   };
   Object.assign(window.Extras, { clock, seconds, span, clip, social, post, kindsOf, KINDS });
 })();
