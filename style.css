@@ -359,3 +359,4 @@ dialog.seek{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;pad
 @media(min-width:700px){.match li{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);align-items:center}}
 .foodshot>div{display:grid;justify-items:start;gap:4px}.foodshot .link{display:inline-flex;align-items:center;gap:8px;text-align:left}.foodshot .link .i{width:22px;height:22px;flex:none}
 form.quick{width:100%}.match input[type=checkbox]{appearance:auto;min-height:0;height:26px;width:26px;padding:0;accent-color:var(--act)}.match select{width:100%;min-height:50px;padding:0 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
+.mini.had{border-color:var(--act);color:var(--act);text-align:left;max-width:100%}.buy .get .had{flex:0 1 auto}#buyrest .btn{margin-bottom:8px}

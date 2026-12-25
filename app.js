@@ -33,10 +33,10 @@
   function toast(msg, bad) { toastBox.textContent = msg; toastBox.className = 'on' + (bad ? ' bad' : ''); clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastBox.className = ''; }, bad ? 7000 : 3200); }
   function fail(e) { console.error(e); toast(navigator.onLine === false ? 'You are offline. Try again when you have a connection.' : (e && e.message) || 'Something went wrong. Try again.', true); }
   async function busy(btn, fn) { if (btn) { if (btn.disabled) return; btn.disabled = true; } try { return await fn(); } catch (e) { fail(e); } finally { if (btn) btn.disabled = false; } }
-  function ask(title, text, yes, no) {
+  function ask(title, text, yes, no, calm) {
     return new Promise(done => {
       const d = document.createElement('dialog');
-      d.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><button class="btn danger" value="1">${esc(yes)}</button><button class="btn second" value="">${esc(no)}</button>`;
+      d.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><button class="btn${calm ? '' : ' danger'}" value="1">${esc(yes)}</button><button class="btn second" value="">${esc(no)}</button>`;
       d.addEventListener('click', e => { const b = e.target.closest('button'); if (b) d.close(b.value); });
       d.addEventListener('close', () => { d.remove(); done(!!d.returnValue); });
       document.body.append(d); d.showModal(); $('.second', d).focus();
@@ -1010,7 +1010,7 @@
   F = window.Family({ S, db, ui, P, T, esc, $, $$, icon, bar, tabs, picture, face, member, score, time, go, back, again, home, top, toast, fail, ask, sheet, lists, reload, lacks, stocked, atHome, usage, itemKey, planned, kept, factor, portions, amt, words, card, mainsOf, openDraft, linkOnly, sites, fillButton: () => X.fillButton(), stockKey, seen, shopsOf, picOrAdd, root, NEED_SQL, CATS });
   X = window.Extras({ stepText, TONES, S, db, ui, P, T, esc, $, icon, bar, go, back, again, top, toast, ask, lists, reload, time, factor, words, usage, blank, fromAI, fetchPhotos, awake, NEED_SQL, say: t => say(t), openDraft: (d, d_) => { openDraft(d); dirty = !!d_; } });
   Object.assign(views, X.views); Object.assign(acts, X.acts); Object.assign(forms, X.forms); Object.assign(EXTRA, X.EXTRA);
-  B = window.Shopping({ S, db, ui, T, P, esc, $, $$, icon, bar, go, back, top, toast, again, lists, shopsOf, foodPic, hits, safeUrl, stuff: F.stuff, tip: X.tip, NEED_SQL });
+  B = window.Shopping({ ask, S, db, ui, T, P, esc, $, $$, icon, bar, go, back, top, toast, again, lists, shopsOf, foodPic, hits, safeUrl, stuff: F.stuff, tip: X.tip, NEED_SQL });
   Object.assign(views, B.views); Object.assign(acts, B.acts);
   Object.assign(views, F.views); Object.assign(acts, F.acts); Object.assign(forms, F.forms);
   root.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('.btn:not([type])', e.target), () => forms[e.target.dataset.form](e.target)); });
