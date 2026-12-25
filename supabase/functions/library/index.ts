@@ -25,7 +25,17 @@ const ASK = {
 
 const EDGES = { type: "OBJECT", required: ["found"], properties: { found: B, corners: { type: "ARRAY", items: N } } };
 
-async function gemini(ask: string, parts: unknown[], schema: unknown = SCHEMA) {
+// Writes down what one question to Google AI used, so the home page can show it. Never in the way: without the table (015_ai_usage.sql) nothing happens.
+type Note = (job: string, model: string, status: number, d: { usageMetadata?: Record<string, number>; candidates?: { groundingMetadata?: { webSearchQueries?: string[] } }[] }) => Promise<void>;
+const noteFor = (req: Request): Note => async (job, model, status, d) => {
+  const u = d?.usageMetadata ?? {}, n = (k: string) => Number(u[k]) || 0;
+  try {
+    const r = await fetch(Deno.env.get("SUPABASE_URL") + "/rest/v1/rpc/ai_used", { method: "POST", signal: AbortSignal.timeout(4000), headers: { Authorization: req.headers.get("Authorization") ?? "", apikey: req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "", "Content-Type": "application/json" },
+      body: JSON.stringify({ app_: "library", job_: job, model_: model, status_: status, in_: n("promptTokenCount") + n("toolUsePromptTokenCount"), out_: n("candidatesTokenCount") + n("thoughtsTokenCount"), searches_: d?.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0 }) });
+    await r.body?.cancel();
+  } catch (e) { console.log("usage not written down", String(e)); }
+};
+async function gemini(note: Note, job: string, ask: string, parts: unknown[], schema: unknown = SCHEMA) {
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) return reply(200, { error: "Google AI is not connected yet. Save the key in Supabase as GEMINI_API_KEY." });
   const models = [Deno.env.get("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash-lite"].filter(Boolean);
@@ -36,20 +46,22 @@ async function gemini(ask: string, parts: unknown[], schema: unknown = SCHEMA) {
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: ask }, ...parts] }], generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: schema } }),
     });
     const d = await r.json().catch(() => ({}));
+    await note(job, m, r.status, d);
     if (r.ok) {
       const c = d.candidates?.[0], text = (c?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
       try { const x = JSON.parse(text); return reply(200, schema === EDGES ? { corners: x.found && x.corners?.length === 8 ? x.corners : null } : { items: x.items ?? [], full: true }); }
       catch { return reply(200, { error: c?.finishReason === "MAX_TOKENS" ? "Too much to read in one go. Photograph a smaller part." : "This could not be read. Try a sharper photo." }); }
     }
     why = String(d.error?.message ?? r.status).slice(0, 300); console.error(m, r.status, why);
-    if (r.status === 401 || r.status === 403 || /api key/i.test(why)) return reply(200, { error: "Google AI refused the key. Check GEMINI_API_KEY in Supabase." });
+    if (r.status === 402 || /credits? (are|is|has|have) (been )?(depleted|used up|exhausted)|prepayment credits/i.test(why)) return reply(200, { error: "The Google AI credits are used up. Add credits in Google AI Studio, under Billing." });
+    if (r.status === 401 || r.status === 403 || /api key/i.test(why)) return reply(200, { error: "Google AI refused the key. Check GEMINI_API_KEY in Supabase. Google says: " + why });
     if (![404, 429, 500, 503].includes(r.status)) break;
   }
   return reply(200, { error: "Google AI gave an error: " + why });
 }
 
 // Facts about one edition: first Google Books, then a web search by Gemini.
-async function online(b: Record<string, string>) {
+async function online(note: Note, b: Record<string, string>) {
   const t = (v: unknown, n = 200) => typeof v === "string" ? v.replace(/["\n]/g, " ").slice(0, n) : "";
   const key = Deno.env.get("GEMINI_API_KEY"), out: Record<string, unknown> = {};
   const title = t(b.title), author = t(b.authors).split(",")[0], isbn = t(b.isbn).replace(/[^0-9X]/g, "");
@@ -67,6 +79,7 @@ Reply with only this JSON: {"publisher":"","year":"four digits","pages":0,"isbn"
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", signal: AbortSignal.timeout(60000), headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: ask }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }) });
       const d = await r.json().catch(() => ({}));
+      await note("details from the web", m, r.status, d);
       if (!r.ok) { console.error("search", m, r.status, String(d.error?.message ?? "").slice(0, 200)); out.why = r.status === 429 ? "Google AI is at its limit for now." : "Google AI could not search."; if ([404, 429, 500, 503].includes(r.status)) continue; break; }
       const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join(""), j = text.match(/\{[\s\S]*\}/);
       if (j) { out.details = JSON.parse(j[0]); delete out.why; } break;
@@ -84,15 +97,15 @@ Deno.serve(async (req) => {
   if (who.status === 404) { await who.body?.cancel(); who = await fetch(base + "members?select=user_id&limit=1", { headers: H }); }
   if (!who.ok || !(await who.json()).length) return reply(403, { error: "This account may not use the library." });
   try {
-    const b = await req.json();
+    const b = await req.json(), note = noteFor(req);
     if (Array.isArray(b.images) && b.images.length && b.images.length <= 4 && b.images.every((x: unknown) => typeof x === "string") && b.images.join("").length < 9_000_000)
-      return await gemini(ASK.photo, b.images.map((data: string) => ({ inlineData: { mimeType: "image/jpeg", data } })));
-    if (b.online && typeof b.online === "object" && typeof b.online.title === "string") return await online(b.online);
+      return await gemini(note, "titles from a photo", ASK.photo, b.images.map((data: string) => ({ inlineData: { mimeType: "image/jpeg", data } })));
+    if (b.online && typeof b.online === "object" && typeof b.online.title === "string") return await online(note, b.online);
     if (typeof b.edges === "string" && b.edges.length < 3_000_000)
-      return await gemini("Find the front cover of the book, or the lid of the game box, that lies in the middle of this photo. Give corners as 8 whole numbers from 0 to 1000: y and x of the top left corner, then y and x of the top right, the bottom right and the bottom left corner of the cover itself, as exactly as you can. Top and bottom follow the direction in which the title is read. When the photo cuts off an edge, use the edge of the photo. Leave out the table, shadows and the spine. Set found to false when there is no single cover.", [{ inlineData: { mimeType: "image/jpeg", data: b.edges } }], EDGES);
-    if (typeof b.text === "string" && b.text.trim()) return await gemini(ASK.text + (b.kind === "game" ? "\nUnless a line is clearly a book, it is a game." : "\nUnless a line is clearly a game, it is a book."), [{ text: "LIST:\n" + b.text.slice(0, 20000) }]);
-    if (typeof b.split === "string" && b.split.trim()) return await gemini(`This is the text of the back cover of a book. Return one item of kind "book" with an empty title and empty authors, and the text divided over summary and reviews. Every word goes to one of the two, copied exactly. Leave the other fields empty.\n${FIELDS}`, [{ text: "BACK COVER:\n" + b.split.slice(0, 6000) }]);
-    if (typeof b.game === "string" && b.game.trim()) return await gemini(ASK.game, [{ text: "GAME: " + b.game.slice(0, 200) }]);
+      return await gemini(note, "straighten a cover", "Find the front cover of the book, or the lid of the game box, that lies in the middle of this photo. Give corners as 8 whole numbers from 0 to 1000: y and x of the top left corner, then y and x of the top right, the bottom right and the bottom left corner of the cover itself, as exactly as you can. Top and bottom follow the direction in which the title is read. When the photo cuts off an edge, use the edge of the photo. Leave out the table, shadows and the spine. Set found to false when there is no single cover.", [{ inlineData: { mimeType: "image/jpeg", data: b.edges } }], EDGES);
+    if (typeof b.text === "string" && b.text.trim()) return await gemini(note, "titles from a list", ASK.text + (b.kind === "game" ? "\nUnless a line is clearly a book, it is a game." : "\nUnless a line is clearly a game, it is a book."), [{ text: "LIST:\n" + b.text.slice(0, 20000) }]);
+    if (typeof b.split === "string" && b.split.trim()) return await gemini(note, "text on the back", `This is the text of the back cover of a book. Return one item of kind "book" with an empty title and empty authors, and the text divided over summary and reviews. Every word goes to one of the two, copied exactly. Leave the other fields empty.\n${FIELDS}`, [{ text: "BACK COVER:\n" + b.split.slice(0, 6000) }]);
+    if (typeof b.game === "string" && b.game.trim()) return await gemini(note, "details of a game", ASK.game, [{ text: "GAME: " + b.game.slice(0, 200) }]);
     return reply(200, { error: "This photo cannot be read. Try another one." });
   } catch (e) {
     console.error(e); return reply(200, { error: "Reading took too long or failed. Please try again." });

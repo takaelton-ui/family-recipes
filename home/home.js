@@ -5,13 +5,13 @@
   const h = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const fold = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const I = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-  const ICO = { find: I('M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M20.5 20.5L16 16'), go: I('M9 5l7 7-7 7'), cart: I('M3 4h3l2 11h10l2-8H7M9 20h.01M17 20h.01'), book: I('M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12'), game: I('M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01'), dish: I('M4 12h16a8 8 0 0 1-16 0zM3 20h18M9 8V5M15 8V5'), jar: I('M7 4h10v4H7zM8 8c-2 2-2 3-2 5v7h12v-7c0-2 0-3-2-5') };
+  const ICO = { find: I('M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M20.5 20.5L16 16'), go: I('M9 5l7 7-7 7'), cart: I('M3 4h3l2 11h10l2-8H7M9 20h.01M17 20h.01'), book: I('M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12'), game: I('M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01'), dish: I('M4 12h16a8 8 0 0 1-16 0zM3 20h18M9 8V5M15 8V5'), spark: I('M12 3l2.2 6.300L20.500 12l-6.300 2.700L12 21l-2.200-6.300L3.500 12l6.300-2.700z'), back: I('M20 12H5M11 5l-7 7 7 7'), jar: I('M7 4h10v4H7zM8 8c-2 2-2 3-2 5v7h12v-7c0-2 0-3-2-5') };
   const iso = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   const today = () => iso(new Date()), day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); };
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
   const kept = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   async function all(table, cols, order) { const out = []; for (let i = 0; ; i += 1000) { let q = sb.from(table).select(cols); for (const o of order) q = q.order(o); const rows = ok(await q.range(i, i + 999)); out.push(...rows); if (rows.length < 1000) return out; } }
-  let saved = null, me = null, menu = null, R = null, L = null, q = '', cap = 6, failed = [], turn = 0;
+  let ai = null, saved = null, me = null, menu = null, R = null, L = null, q = '', cap = 6, failed = [], turn = 0;
   const can = id => !!menu?.apps?.some(a => a.id === id);
   const RECIPES = '/family-recipes/?from=home&open=', LIB = '/family-recipes/library/?from=home&';
 
@@ -48,10 +48,11 @@
     const mine = m.data, bad = [], part = async (id, fn) => { if (!mine.apps.some(a => a.id === id)) return null; try { return await fn(); } catch (e) { console.error(e); bad.push(id === 'recipes' ? 'Our Recipes' : 'Our Library'); return id === 'recipes' ? R : L; } };
     const who = mine.apps.some(a => a.id === 'recipes') ? sb.from('members').select('user_id,name') : sb.rpc('library_people');
     const runs = mine.admin ? sb.from('backup_runs').select('*').order('finished_at', { ascending: false }).limit(1) : { error: true };
-    const [r, l, p, b] = await Promise.all([part('recipes', recipes), part('library', library), who, runs]);
+    const use = mine.admin ? sb.rpc('ai_month') : { error: true }; // error: the database update has not run yet
+    const [r, l, p, b, a] = await Promise.all([part('recipes', recipes), part('library', library), who, runs, use]);
     if (n !== turn) return; // a newer answer is on its way
-    saved = b.error ? null : b.data[0] || {}; menu = { ...mine, apps: mine.apps.filter(a => a.id !== 'home') }; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
-    window.Offline.say(''); if (!bad.length) window.Offline.set('home', { me0: uid, saved, menu, R, L, me });
+    ai = a.error ? null : a.data; saved = b.error ? null : b.data[0] || {}; menu = { ...mine, apps: mine.apps.filter(a => a.id !== 'home') }; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
+    window.Offline.say(''); if (!bad.length) window.Offline.set('home', { me0: uid, ai, saved, menu, R, L, me });
   }
 
   // ---------- today ----------
@@ -143,6 +144,34 @@
   function shut() { const el = $('#seek'); if (!el) return; el.remove(); document.documentElement.style.overflow = ''; keepQ(''); opened.clear(); $('#find')?.focus({ preventScroll: true }); }
   const opened = new Set();
 
+  // ---------- Google AI: what it used this month, only for the one who manages the family ----------
+  const usd = n => { n = +n || 0; return '$' + (n > 0 && n < 0.01 ? '0.01' : Number.isInteger(n) ? n : n.toFixed(2)); }, STUDIO = 'https://aistudio.google.com/billing';
+  const HALT = { 402: 'The Google AI credits are used up', 429: 'Google AI is at its limit for now', 401: 'Google AI refused the key', 403: 'Google AI refused the last question' };
+  const part = () => ai.credit > 0 ? Math.min(100, ai.cost / ai.credit * 100) : 0, bar = () => ai.credit > 0 ? `<i class="meter${part() >= 80 ? ' high' : ''}" aria-hidden="true"><i style="width:${Math.max(ai.cost > 0 ? 1.5 : 0, part())}%"></i></i>` : '';
+  const often = n => n === 1 ? '1 question' : (+n).toLocaleString('en-GB') + ' questions';
+  function aiRow() {
+    if (!ai) return ''; const bad = ai.trouble && HALT[ai.trouble.status];
+    return `<button class="row" id="aiopen">${ICO.spark}<span><b>${h(ai.credit > 0 ? `${usd(ai.cost)} of ${usd(ai.credit)} AI credit used` : `${usd(ai.cost)} of Google AI used`)}</b>${bar()}<span class="soft${bad ? ' warn' : ''}">${h(bad || (ai.credit === null ? 'Tap to fill in your monthly credit' : often(ai.times) + ' this month'))}</span></span>${ICO.go}</button>`;
+  }
+  function aiShow(msg) {
+    $('#aibox')?.remove(); if (!ai) return; const month = new Date().toLocaleDateString('en-GB', { month: 'long' }), left = ai.credit - ai.cost, name = { recipes: 'Our Recipes', library: 'Our Library' };
+    document.body.insertAdjacentHTML('beforeend', `<div id="aibox" role="dialog" aria-modal="true" aria-label="Google AI"><div><button class="tap" id="aiback" aria-label="Back">${ICO.back}</button><h2>Google AI</h2>
+      <p class="big">${usd(ai.cost)}</p><p>${ai.credit > 0 ? `used in ${month}, of ${usd(ai.credit)} a month. ${left > 0 ? `About ${usd(left)} is left.` : 'The credit for this month is used.'}` : `used in ${month}.`}</p>${bar()}
+      ${ai.trouble && HALT[ai.trouble.status] ? `<p class="warn" role="alert">${HALT[ai.trouble.status]}, ${new Date(ai.trouble.at).toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' })}.</p>` : ''}
+      <h3>What it was used for</h3>${ai.jobs.length ? `<ul>${ai.jobs.map(j => `<li><span>${h(j.job[0].toUpperCase() + j.job.slice(1))}<small class="soft">${name[j.app]}, ${often(j.n)}</small></span><b>${usd(j.cost)}</b></li>`).join('')}</ul>` : '<p class="soft">Nothing yet this month.</p>'}
+      ${ai.last_month != null ? `<p>Last month: ${usd(ai.last_month)}</p>` : ''}
+      <form id="aiform"><label class="f">Your credit for a month, in dollars<input id="aicredit" inputmode="decimal" autocomplete="off" value="${ai.credit ?? ''}" placeholder="10"></label><button class="btn">Save</button><p role="status">${h(msg || '')}</p></form>
+      <a class="real" href="${STUDIO}" target="_blank" rel="noopener">See your real balance at Google</a>
+      <p class="soft">The apps count their own questions${ai.since ? ' since ' + new Date(ai.since).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : ''} and work out the cost with Google\u2019s prices, so this is an estimate. What you use in other Google apps is not in it. With a free key you pay nothing.${ai.no_price ? ` ${often(ai.no_price)} could not be priced.` : ''}</p></div></div>`);
+    document.documentElement.style.overflow = 'hidden'; $('#aiback').onclick = aiShut; if (!msg) $('#aiback').focus();
+    $('#aiform').onsubmit = async e => {
+      e.preventDefault(); const f = e.target, say = f.querySelector('[role=status]'), n = Number($('#aicredit').value.trim().replace(',', '.').replace(/^\$/, '')); if (!$('#aicredit').value.trim() || !(n >= 0 && n <= 10000)) { say.textContent = 'Fill in a number, such as 10.'; return; }
+      f.querySelector('.btn').disabled = true; let x; try { x = await sb.rpc('ai_set_credit', { dollars: n }); } catch (y) { x = { error: y }; }
+      if (x.error) { f.querySelector('.btn').disabled = false; say.textContent = 'Not saved. Check your connection and try again.'; return; } ai.credit = n; draw(); aiShow('Saved.');
+    };
+  }
+  function aiShut() { if (!$('#aibox')) return; $('#aibox').remove(); document.documentElement.style.overflow = ''; $('#aiopen')?.focus({ preventScroll: true }); }
+
   // ---------- the page ----------
   const good = u => /^(\/[^\/]|https:\/\/)/.test(u) && !/["'<> ]/.test(u), hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
   // Only for the one who manages the family. saved: null when there is no backup set up, {} when it has not run yet.
@@ -157,20 +186,20 @@
     const cs = covers(), as = menu.apps.filter(a => good(a.url)), y = scrollY, seeking = !!$('#seek'), warn = `${backup()[1] ? `<p class="warn">${h(backup()[0])}</p>` : ''}${failed.length ? `<p class="warn" role="alert">${failed.join(' and ')} could not be loaded. Check your connection.</p>` : ''}`;
     app.innerHTML = `<div id="covers"><div class="reel" tabindex="0" role="group" aria-label="Covers">${cs.map(c => `<section class="cov${c.ink ? ' lined' : ''}" aria-label="${c.name}" style="--fs:${c.fs};--tone:${c.tone};--shade:${c.shade};--name:${c.ink || '#fff'};--pos:${c.pos || '50% 50%'}">${c.pic}<span class="gloss"></span><h1 aria-label="${c.name}">${[...c.name].map((l, i) => `<span aria-hidden="true" style="--n:${i}">${l}</span>`).join('')}</h1><div class="said">${c.said}</div></section>`).join('')}</div>
       <div class="head dark"><button class="tap" id="menu" aria-label="Open the menu"><svg class="i" viewBox="0 0 32 24" aria-hidden="true"><path d="M2 6h28M2 17h18"/></svg></button>${R || L ? `<button class="tap" id="find" aria-label="Search everything">${I('M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 0 0 0-13M15.500 15.500 21 21')}</button>` : ''}</div>${cs.length > 1 ? `<div class="dots">${cs.map(c => `<button aria-label="Show ${c.name}"><i></i></button>`).join('')}</div>` : ''}</div>
-      ${warn || R || L ? `<section id="today"><div class="wrap">${warn}${R || L ? `<h2 class="rev">Today</h2>${now()}` : ''}</div></section>` : ''}
+      ${warn || R || L || ai ? `<section id="today"><div class="wrap">${warn}${R || L ? `<h2 class="rev">Today</h2>${now()}` : ''}${ai ? `<div class="rows ai">${aiRow()}</div>` : ''}</div></section>` : ''}
       <section id="apps"><div class="wrap"><h2 class="rev" style="margin-bottom:14px">Our apps</h2>${as.map(a => `<a class="app tap" href="${h(a.url)}"${out(a)}>${gem(a)}<span><b>${h(title(a))}</b><span>${h(a.about)}</span></span>${ICO.go}</a>`).join('') || '<p>No apps have been chosen for you yet.</p>'}
       <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}</div></section>
       ${as.length ? `<nav id="dock" aria-label="Our apps"><div>${as.slice(0, 5).map(a => `<a class="tap" href="${h(a.url)}"${out(a)}>${gem(a)}${h(NAMES[a.id] || title(a).slice(0, 10))}</a>`).join('')}</div></nav>` : ''}`;
-    document.documentElement.style.overflow = ''; reel(); scrollTo(0, y); if (seeking || q) seek();
+    document.documentElement.style.overflow = $('#aibox') ? 'hidden' : ''; reel(); scrollTo(0, y); if (seeking || q) seek();
   }
   app.addEventListener('input', e => { if (e.target.id === 'q') { keepQ(e.target.value); opened.clear(); list(); } });
   app.addEventListener('change', async e => { if (e.target.id !== 'night') return; const id = e.target.value, was = L.night; L.night = id ? [{ day: today(), item_id: id }] : []; draw(); const r = id ? await sb.from('game_nights').upsert({ day: today(), item_id: id }) : await sb.from('game_nights').delete().eq('day', today()); if (r.error) { L.night = was; draw(); $('#today .wrap').insertAdjacentHTML('beforeend', '<p class="warn" role="alert">The game was not saved. Try again.</p>'); } });
   app.addEventListener('click', async e => {
     const m = e.target.closest('[data-more]'); if (m) { opened.add(m.dataset.more); return list(); }
-    if (e.target.closest('#menu')) return window.FamilyApps.open('front'); if (e.target.closest('#find')) return seek(); if (e.target.closest('[data-close]')) return shut();
+    if (e.target.closest('#aiopen')) return aiShow(); if (e.target.closest('#menu')) return window.FamilyApps.open('front'); if (e.target.closest('#find')) return seek(); if (e.target.closest('[data-close]')) return shut();
     if (e.target.id === 'out') { await window.Offline.clear(); await sb.auth.signOut({ scope: 'local' }).catch(() => {}); window.FamilyApps.forget(); try { sessionStorage.removeItem('family-q'); } catch { /* no storage */ } location.reload(); }
   });
-  addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); aiShut(); } });
   let uid = null;
   function login(msg) {
     document.documentElement.style.overflow = ''; app.innerHTML = `<div class="enter"><div></div><div><h1>Home</h1><form id="login"><p>Use the same email and password as in Our Recipes.</p><label class="f">Email<input id="email" type="email" autocomplete="username" required></label><label class="f">Password<input id="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button><p class="warn" role="alert">${h(msg || '')}</p></form></div></div>`;
@@ -180,7 +209,7 @@
     try {
       const Off = window.Offline, was = Off.uid(cfg.supabaseUrl), old = was && await Off.get('home');
       if (old && old.me0 === was) { // the saved copy first
-        uid = was; ({ saved, menu, R, L, me } = old); try { q = sessionStorage.getItem('family-q') || ''; } catch { /* no storage */ } draw();
+        uid = was; ({ ai = null, saved, menu, R, L, me } = old); try { q = sessionStorage.getItem('family-q') || ''; } catch { /* no storage */ } draw();
         (async () => { const { session } = ok(await Off.within(sb.auth.getSession(), 9000)); if (!session) { await Off.clear(); return login(); } await load(); if (!['q', 'night'].includes(document.activeElement?.id)) draw(); })().catch(e => { if (Off.isNet(e) || !navigator.onLine) Off.say('No internet. You see the saved copy.'); else console.error(e); });
         return;
       }

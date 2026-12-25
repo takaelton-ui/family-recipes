@@ -188,6 +188,8 @@
       if (!x.steps.length) throw new Error('No steps were found in this.');
       return { steps: x.steps, ingredients: x.ingredients || [], servings: x.servings || null, minutes: x.minutes || null, category: x.category || '', cuisine: x.cuisine || '', notes: x.notes || '', from: v ? 'video' : 'page' };
     }
+    // Google gives the same answer for a wrong key and for a video it may not open. A tiny question without a video tells them apart.
+    const keyWorks = () => S.readRecipe({ text: 'Toast. 1 slice of bread. Toast the bread.' }).then(() => true, e => /no recipe was found/i.test(e.message));
     const fillText = w => w.stop ? 'Stopping after the ones it is reading now…' : `Reading ${w.done + 1 > w.all ? w.all : w.done + 1} of ${w.all}. Keep this screen open.`;
     function fillShow() { if (top().v !== 'fill') return; const w = ui.fill, b = $('#fillsay'); if (w && !w.over && b && $('.approve')) { b.textContent = fillText(w); const l = $('#fillleft'); if (l) l.textContent = leftText(); } else again(); } // do not redraw a recipe that someone is reading
     const leftText = () => { const k = ready().length; return k === 1 ? '1 to approve' : k + ' to approve'; };
@@ -199,7 +201,7 @@
       const hold = async () => { try { if (!document.hidden && !w.over) lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may turn off */ } };
       hold(); document.addEventListener('visibilitychange', hold); fillShow();
       const work = async () => { while (todo.length && !w.stop) { const r = todo.shift(); let d;
-        try { d = await readOne(r); } catch (e) { const m = String(e.message || e); if (/quota|limit|exhausted|refused the key|not connected|failed to (fetch|send)|load failed|network/i.test(m)) { w.why = m; w.stop = true; break; } d = { why: m.slice(0, 200) }; }
+        try { d = await readOne(r); } catch (e) { let m = String(e.message || e); if (/refused the key/i.test(m) && Web.youtube(r.video_url) && await keyWorks()) m = 'Google may not open this video. It may be private, removed or only for adults.'; if (/quota|limit|exhausted|credits are used up|refused the key|not connected|failed to (fetch|send)|load failed|network/i.test(m)) { w.why = m; w.stop = true; break; } d = { why: m.slice(0, 200) }; }
         drafts[r.id] = d; w.done++; keepDrafts(); fillShow(); } };
       await Promise.all([work(), work()]); w.over = true; document.removeEventListener('visibilitychange', hold); if (lock) lock.release().catch(() => { }); if (top().v === 'fill' && $('.approve')) { const b = $('#fillrun'); if (b) b.remove(); } else fillShow();
     };
