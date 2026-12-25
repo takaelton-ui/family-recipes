@@ -38,7 +38,7 @@ window.LibraryGames = c => {
   const chip = (b, u) => { const m = missing(b, u); return m.length ? `<span class="state no">Missing: ${h(m.map(p => p.name).join(', '))}</span>` : (u.needs || []).length ? '<span class="state">Ready to play</span>' : ''; };
   const pieceRow = (b, p) => `<div class="piece"><b>${h(p.name)}</b><div class="seg" role="group" aria-label="${h(p.name)}">${STATES.map(([v, t]) => `<button data-a="piece" data-id="${h(b.id)}" data-p="${h(p.id)}" data-v="${v}" aria-pressed="${p.state === v}">${t}</button>`).join('')}</div></div>`;
   let reading = null, lastWrite = Promise.resolve();
-  const readPanel = b => reading?.id === b.id ? `<div class="panel" role="status"><p>${h(reading.t)}</p></div>` : `<div class="panel"><p>Photograph the back of the box, what is inside and the rules. The app fills in what is still empty.</p><label class="btn second">${ico.cam}Choose up to 4 photos<input id="boxphotos" type="file" accept="image/*" multiple class="hide"></label></div>`;
+  const readPanel = b => reading?.id === b.id ? `<div class="panel" role="status"><p>${h(reading.t)}</p></div>` : `<div class="panel"><p>Photograph the back of the box, what is inside and the rules. The app fills in what is still empty.</p><button class="btn second" data-a="tray" data-id="${h(b.id)}">${ico.cam}Add up to 5 photos</button></div>`;
   function section(b) {
     if (S.noGames) return `<p class="soft">${NEED}</p>`; const g = b.game || {}, rs = ofGame(b), us = inside(b), look = pieces(b).filter(p => p.state === 'look').length;
     return `${us.length || !b.want ? `<section><h2>${us.length ? 'Games inside' : 'One box, more games?'}</h2>${us.length ? us.map(u => `<button class="inner" data-a="unit" data-id="${h(b.id)}" data-u="${h(u.id)}"><span><b>${h(u.name)}</b><span class="soft">${h([u.nl && fold(u.nl) !== fold(u.name) ? u.nl : '', facts(u)].filter(Boolean).join(' · '))}</span>${chip(b, u)}</span>${c.I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button>`).join('') : '<p class="soft">Give each game its own players, time and score.</p>'}<button class="link" data-a="unitnew">Add a game to this box</button></section>` : ''}
@@ -68,8 +68,8 @@ window.LibraryGames = c => {
   }
   async function readBox(id, files) {
     const tell = t => { reading = t ? {id, t} : null; if (top()?.v === 'book' && top().id === id) draw(); }; tell('Reading your photos. This can take up to a minute…');
-    let m; try { const x = await S.readBox(await pages(files)), b = byId(id); if (!b) return; const r = merge(b, x); if (r.changed && !await patch(id, r.add)) m = ''; else m = r.got.length ? `Added: ${r.got.join(', ')}. Please check.` : r.changed ? 'The games in the box now have more details.' : 'Nothing new could be read. Try closer, with less shine.'; } catch (e) { m = e.message; }
-    tell(''); if (m) toast(m);
+    let m, ok = true; try { const x = await S.readBox(await pages(files)), b = byId(id); if (!b) return; const r = merge(b, x); if (r.changed && !await patch(id, r.add)) m = ''; else m = r.got.length ? `Added: ${r.got.join(', ')}. Please check.` : r.changed ? 'The games in the box now have more details.' : 'Nothing new could be read. Try closer, with less shine.'; } catch (e) { m = e.message + ' Your photos are still under Add up to 5 photos.'; ok = false; }
+    tell(''); if (m) toast(m); return ok;
   }
 
   /* ---- screens ---- */
@@ -126,9 +126,8 @@ window.LibraryGames = c => {
   document.addEventListener('input', e => { const d = e.target.dataset; if (d.ue && ue) ue.u[d.ue] = e.target.value; });
   document.addEventListener('change', e => {
     const t = e.target; if (t.dataset.un && ue) { const s = new Set(ue.u.needs || []); t.checked ? s.add(t.dataset.un) : s.delete(t.dataset.un); ue.u.needs = [...s]; } if (t.id === 'r-unit' && rd) { rd.unit = t.value; paint(); }
-    if (t.id === 'boxphotos') { const f = [...t.files].slice(0, 4), id = top().id; t.value = ''; if (f.length) readBox(id, f); }
   });
   // The extra lines in the form of a game.
   const form = b => S.noGames ? '' : `<label class="f">Type<select id="e-type" data-g="type">${opts(TYPES, b.game?.type, 'None')}</select></label>`, form2 = b => S.noGames ? '' : `<label class="f">How to play<textarea id="e-how" data-g="how" maxlength="2500">${h(b.game?.how || '')}</textarea></label><label class="f">Our house rules<textarea id="e-house" data-g="house" maxlength="1500">${h(b.game?.house || '')}</textarea></label>`;
-  return {tidy, hit, why, names, section, strip, filters, views, acts, submit, merge, form, form2, inside, pieces, rounds: ofGame, live: ['unit', 'scores', 'tofind'], NEED};
+  return {readBox, tidy, hit, why, names, section, strip, filters, views, acts, submit, merge, form, form2, inside, pieces, rounds: ofGame, live: ['unit', 'scores', 'tofind'], NEED};
 };

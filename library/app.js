@@ -320,19 +320,19 @@ const ownThesis = () => ui.kind === 'thesis' && !busy ? `
 function drawAdd() {
   const mine = ownThesis(); if (mine) { app.innerHTML = bar('Add a PhD thesis') + `<main class="page">${S.noTheses ? `<p class="warn">${NEED_THESES}</p>` : ''}${mine}</main>`; return; }
   app.innerHTML = bar('Add books or games') + `<main class="page">${busy ? `<div class="panel" role="status"><h2>${h(busy.t)}</h2><p class="soft">This can take up to a minute. Keep the library open.</p><button class="btn second" data-a="stop">Stop</button></div>` : `
-  <section class="panel lead"><h2>One ${ui.kind === 'game' ? 'game' : 'book'}, step by step</h2><p>${ui.kind === 'game' ? 'Photograph the front, the back, what is inside and the rules. The app fills in the players, the pieces and how to play.' : 'Photograph the front and the back. The app reads the title, the author, the summary and the reviews.'}</p><button class="btn" data-a="guide">Start</button></section>
+  <section class="panel lead"><h2>${ui.kind === 'game' ? 'One game, up to 5 photos' : 'One book, step by step'}</h2><p>${ui.kind === 'game' ? 'Add the front, the back, what is inside and the rules. The app reads them together, after you have added them all.' : 'Photograph the front and the back. The app reads the title, the author, the summary and the reviews.'}</p><button class="btn" data-a="guide">${ui.kind === 'game' ? 'Add photos' : 'Start'}</button></section>
   <section class="panel"><h2>A whole shelf</h2><p>Take one shelf or stack at a time, close and straight on, with the titles readable. Books and games may be mixed. A front cover works too, and so does front and back: choose both photos, front first.</p><label class="btn">${ico.cam}Take or choose photos<input id="photo" type="file" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></label></section>
   <form class="panel" id="typed"><h2>Type or paste</h2><label class="f">An ISBN, or titles with one book or game per line<textarea id="paste" placeholder="9780141439518&#10;or&#10;Things Fall Apart - Chinua Achebe">${h(ui.paste || '')}</textarea></label><button class="btn second">Continue</button></form>
   <button class="btn second" data-a="hand">${ico.plus}Fill in one by hand</button>`}</main>`;
 }
 // One card per step: front, back, check.
 function guide() {
-  if (ui.kind === 'thesis') return guideThesis(); if (ui.kind === 'game' && !S.noGames) return guideGame();
-  const game = ui.kind === 'game', files = [], own = books.filter(b => String(b.cover).startsWith('photo:') && pic(b))[0], haze = LOOK + 'table.jpg?v=bac5ce';
-  const shots = [{title: game ? 'Photograph the box' : 'Photograph the front', whole: true, img: own ? S.coverLink(own.cover) : '', sample: true, todo: ['Lay it flat, near a window', `Fill the frame with the ${game ? 'box' : 'cover'}`, 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[0] = f; }}}];
-  if (!game) shots.push({title: 'Photograph the back', whole: true, img: '', todo: ['Turn the book over', 'Hold your phone straight above it', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[1] = f; }}, skip: 'Go on without the back'});
-  shots.push({title: 'Check and save', img: haze, todo: ['Wait while the photos are read, up to a minute', 'Check the title and the author', 'Choose the shelf, then tap Add'], next: 'Read my photos'});
-  Steps.open({name: game ? 'Add a game' : 'Add a book', haze, steps: shots, done: () => { const f = files.filter(Boolean); if (f.length) readPhotos(f); }});
+  if (ui.kind === 'thesis') return guideThesis(); if (ui.kind === 'game') return does.tray({});
+  const files = [], own = books.filter(b => String(b.cover).startsWith('photo:') && pic(b))[0], haze = LOOK + 'table.jpg?v=bac5ce';
+  const shots = [{title: 'Photograph the front', whole: true, img: own ? S.coverLink(own.cover) : '', sample: true, todo: ['Lay it flat, near a window', 'Fill the frame with the cover', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[0] = f; }}},
+    {title: 'Photograph the back', whole: true, img: '', todo: ['Turn the book over', 'Hold your phone straight above it', 'Take the photo'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[1] = f; }}, skip: 'Go on without the back'},
+    {title: 'Check and save', img: haze, todo: ['Wait while the photos are read, up to a minute', 'Check the title and the author', 'Choose the shelf, then tap Add'], next: 'Read my photos'}];
+  Steps.open({name: 'Add a book', haze, steps: shots, done: () => { const f = files.filter(Boolean); if (f.length) readPhotos(f); }});
 }
 function guideThesis() {
   const files = [], haze = LOOK + 'table.jpg?v=bac5ce';
@@ -341,27 +341,29 @@ function guideThesis() {
     {title: 'Photograph one page inside', whole: true, todo: ['Find the page with the DOI or ISBN, often one of the first pages', 'No such page? Take the title page', 'Hold your phone straight above it'], ask: {label: 'Take or choose a photo', again: 'Take it again', file: f => { files[1] = f; }}, skip: 'Go on without it'},
     {title: 'Check and save', img: haze, todo: ['Wait while the thesis is looked up, up to a minute', 'Check what was found', 'Choose the shelf, then tap Save'], next: 'Look it up'}], done: () => { if (files.some(Boolean)) newThesis(files); }});
 }
-function guideGame() {
-  const files = [], haze = LOOK + 'table.jpg?v=bac5ce', photo = i => ({label: 'Take or choose a photo', again: 'Take it again', file: f => { files[i] = f; }});
-  Steps.open({name: 'Add a game', haze, steps: [
-    {title: 'Photograph the front', whole: true, todo: ['Lay the box flat, near a window', 'Get all four corners in the picture', 'Take the photo'], ask: photo(0)},
-    {title: 'Photograph the back', whole: true, todo: ['Turn the box over', 'Players, age and the list of contents are often here'], ask: photo(1), skip: 'Go on without it'},
-    {title: 'Photograph what is inside', whole: true, todo: ['Open the box and lay the pieces next to each other', 'Pieces that are not in the photo are marked as still to find'], ask: photo(2), skip: 'Go on without it'},
-    {title: 'Photograph the rules', whole: true, todo: ['The first page is enough for a short “how to play”'], ask: photo(3), skip: 'Go on without it'},
-    {title: 'Check and save', img: haze, todo: ['Wait while the photos are read, up to a minute', 'Check what was found', 'Choose the shelf, then tap Save'], next: 'Read my photos'}], done: () => { if (files.some(Boolean)) newGame(files); }});
+// Up to five photos of one game are collected first. Nothing is read until the button is tapped.
+const MOST = 5, ANGLES = ['The front of the box', 'The back of the box', 'What is inside', 'The rules', 'Anything else'];
+let tray = {id: '', shots: []};                              // {file, url}; the first one becomes the cover of a new game
+const emptyTray = id => { for (const x of tray.shots) URL.revokeObjectURL(x.url); tray = {id, shots: []}; };
+function drawTray() {
+  const n = tray.shots.length, b = tray.id && byId(tray.id);
+  app.innerHTML = bar(b ? 'More photos' : 'Add a game') + `<main class="page tray">${b ? `<h2>${h(b.title)}</h2>` : ''}<p>Add up to ${MOST} photos of the same game. They are read together when you tap the button below.</p>
+  <p class="soft" role="status">${n} of ${MOST} photos</p>
+  <ul class="shotgrid">${tray.shots.map((x, i) => `<li><img src="${h(x.url)}" alt="Photo ${i + 1}">${b ? '' : i ? `<button class="link" data-a="trayfirst" data-i="${i}">Use as cover</button>` : '<b>Cover</b>'}<button class="icon out" data-a="traydrop" data-i="${i}" aria-label="Remove photo ${i + 1}">${I('<path d="M6 6l12 12M18 6 6 18"/>')}</button></li>`).join('')}${n < MOST ? `<li><label class="addshot">${ico.cam}<b>${n ? 'Add another photo' : 'Take or choose photos'}</b><span class="soft">${n || !b ? ANGLES[b ? Math.min(n + 1, 4) : n] : ANGLES[1]}</span><input id="trayphotos" type="file" accept="image/*" multiple></label></li>` : ''}</ul>
+  <div class="foot"><button class="btn" data-a="trayread"${n ? '' : ' disabled'}>${n ? `Read ${n === 1 ? 'this photo' : `these ${n} photos`}` : 'Add a photo first'}</button></div></main>`;
 }
 async function newGame(files) {
   const job = {stopped: false}, tell = t => { busy = {t, job}; redrawAdd(); }; let b = {...blank(), kind: 'game', game: {}}, err = ''; tell('Reading your photos…');
   const cover = files[0] ? S.addCover(files[0]).catch(e => { err = 'The cover was not saved: ' + e.message; return null; }) : null;
-  try { b = {...b, ...G.merge(b, await S.readBox(await pages(files))).add}; } catch (e) { err = e.message; }
+  try { b = {...b, ...G.merge(b, await S.readBox(await pages(files))).add}; } catch (e) { if (job.stopped) return redrawAdd(); busy = null; const back = () => { stack = [{v: 'add'}, {v: 'tray'}]; draw(); }; if (top()?.v === 'add') { back(); toast(e.message + ' Your photos are still here.'); } else toast(e.message, 'Try again', back); return; }
   if (cover && !job.stopped) { tell('Straightening the cover…'); const c = await cover; if (c) b.cover = c.cover; }
   busy = null; if (job.stopped) return redrawAdd(); if (!b.title && !b.cover) { redrawAdd(); toast(err || 'Nothing could be read. Try closer, with less shine.'); return; }
-  const n = G.inside(b).length, p = G.pieces(b).length; b.source = (b.title ? `This is what was found${n || p ? `, with ${[n && `${n} games inside`, p && `${p} pieces`].filter(Boolean).join(' and ')}` : ''}. Please check it, then save.` : 'The text could not be read. Please fill in the name.') + (err ? ' ' + err : '');
-  const show = () => { draft = b; stack = [{v: 'add'}, {v: 'edit'}]; draw(); scrollTo(0, 0); }; if (top()?.v === 'add') show(); else toast('Your game is ready to check', 'Check', show);
+  const n = G.inside(b).length, p = G.pieces(b).length; b.source = (b.title ? `This is what was found${n || p ? `, with ${[n && `${n} ${n === 1 ? 'game' : 'games'} inside`, p && `${p} ${p === 1 ? 'piece' : 'pieces'}`].filter(Boolean).join(' and ')}` : ''}. Please check it, then save.` : 'The text could not be read. Please fill in the name.') + (err ? ' ' + err : '');
+  emptyTray(''); const show = () => { draft = b; stack = [{v: 'add'}, {v: 'edit'}]; draw(); scrollTo(0, 0); }; if (top()?.v === 'add') show(); else toast('Your game is ready to check', 'Check', show);
 }
 // Whole pages, small enough to send. The text is large enough to read in one piece.
 async function pages(files) {
-  const out = []; for (const f of files.filter(Boolean)) { const im = await createImageBitmap(f).catch(() => { throw new Error('That photo could not be opened.'); }), k = Math.min(1, 2000 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); out.push(c.toDataURL('image/jpeg', .88).split(',')[1]); } return out;
+  let out = []; for (const q of [.88, .7]) { out = []; for (const f of files.filter(Boolean)) { const im = await createImageBitmap(f).catch(() => { throw new Error('That photo could not be opened.'); }), k = Math.min(1, 2000 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); out.push(c.toDataURL('image/jpeg', q).split(',')[1]); } if (out.join('').length < 8_500_000) break; } return out; // together they must stay small enough to send
 }
 // From photos, or from a DOI or title: read, look up, and show the filled-in form to check.
 async function newThesis(files, typedIn) {
@@ -570,7 +572,7 @@ async function csv() {
 /* ---- moving around ---- */
 function draw() {
   const t = top(); if (!t) return drawHome();
-  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else if (G.views[t.v] && (app.innerHTML = G.views[t.v](t))) { /* drawn */ } else { stack = []; drawHome(); }
+  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else if (t.v === 'tray') drawTray(); else if (G.views[t.v] && (app.innerHTML = G.views[t.v](t))) { /* drawn */ } else { stack = []; drawHome(); }
 }
 document.addEventListener('input', e => { if (e.target.id === 'placeq' && place) { place.q = e.target.value; placeRows(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'q' && !ui.q) setTimeout(() => { if (!top()) results(); }, 250); });
@@ -604,6 +606,8 @@ const does = {
   remove: async () => { const id = top().id; if (await save(() => S.hide(id, true))) { back(); toast('Removed', 'Undo', () => save(() => S.hide(id, false))); } },
   shelf: d => go({v: 'shelf', id: d.id}),
   missing: d => { miss.f = d.f || ''; if (top()?.v === 'missing') drawMissing(); else { miss.y = 0; go({v: 'missing'}); } }, misskind: d => { ui.kind = d.v; ui.f = {}; miss = {f: '', y: 0}; drawMissing(); }, missopen: d => { miss.y = scrollY; go({v: 'book', id: d.id}); },
+  tray: d => { if (tray.id !== (d.id || '')) emptyTray(d.id || ''); go({v: 'tray'}); }, traydrop: d => { URL.revokeObjectURL(tray.shots.splice(+d.i, 1)[0].url); drawTray(); }, trayfirst: d => { tray.shots.unshift(...tray.shots.splice(+d.i, 1)); drawTray(); },
+  trayread: () => { const files = tray.shots.map(x => x.file), id = tray.id; if (!files.length) return; stack.pop(); if (id) { draw(); G.readBox(id, files).then(ok => { if (ok && tray.id === id) emptyTray(id); }); } else newGame(files); scrollTo(0, 0); },
   place: d => { place = {to: d.id || '', on: new Set(), q: '', all: !!d.id && !books.some(b => !b.want && !shelfName(b.shelf))}; go({v: 'place'}); },
   tickall: () => { const l = placeList(), full = l.every(b => place.on.has(b.id)); for (const b of l) full ? place.on.delete(b.id) : place.on.add(b.id); placeRows(); },
   placego: async () => {
@@ -640,6 +644,7 @@ document.addEventListener('change', async e => {
   const t = e.target, d = t.dataset;
   if (t.id === 'group') { ui.group = t.value; results(); } else if (d.f) { ui.f[d.f] = t.value; drawHome(); }
   else if (t.id === 'photo') { const f = [...t.files].slice(0, 24); if (f.length) readPhotos(f); }
+  else if (t.id === 'trayphotos') { const f = [...t.files], room = MOST - tray.shots.length; for (const file of f.slice(0, room)) tray.shots.push({file, url: URL.createObjectURL(file)}); drawTray(); if (f.length > room) toast(`Up to ${MOST} photos fit. ${f.length - room} ${f.length - room === 1 ? 'was' : 'were'} left out.`); }
   else if (t.id === 'e-cover' && t.files[0]) { const mine = draft; t.disabled = true; const note = m => { const el = $('#e-shot'); if (el && draft === mine) el.textContent = m; }; note('Saving the photo…'); const save = $('.foot .btn'); save.disabled = true; try { const c = (await S.addCover(t.files[0])).cover; if (draft === mine) { draft.cover = c; $('#e-pic').innerHTML = pic(draft); note('The cover is ready. Tap Save to keep it.'); } } catch (x) { note(x.message); } t.value = ''; t.disabled = false; save.disabled = false; }
   else if (t.id === 'e-back' && t.files[0]) {
     const mine = draft, say = m => { const el = $('#e-shot'); if (el && draft === mine) el.textContent = m; }; say(isThesis(mine) ? 'Reading the page…' : 'Reading the back…');

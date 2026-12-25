@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
       return await gemini(note, "titles from a photo", ASK.photo, b.images.map((data: string) => ({ inlineData: { mimeType: "image/jpeg", data } })));
     if (Array.isArray(b.thesis) && b.thesis.length && b.thesis.length <= 4 && b.thesis.every((x: unknown) => typeof x === "string") && b.thesis.join("").length < 9_000_000)
       return await gemini(note, "a thesis from photos", ASK_THESIS, b.thesis.map((data: string) => ({ inlineData: { mimeType: "image/jpeg", data } })), THESIS);
-    if (Array.isArray(b.box) && b.box.length && b.box.length <= 4 && b.box.every((x: unknown) => typeof x === "string") && b.box.join("").length < 9_000_000)
+    if (Array.isArray(b.box) && b.box.length && b.box.length <= 5 && b.box.every((x: unknown) => typeof x === "string") && b.box.join("").length < 9_000_000)
       return await gemini(note, "a game box from photos", ASK_BOX, b.box.map((data: string) => ({ inlineData: { mimeType: "image/jpeg", data } })), BOX);
     if (b.findThesis && typeof b.findThesis === "object" && typeof b.findThesis.title === "string") return await findThesis(note, b.findThesis);
     if (b.online && typeof b.online === "object" && typeof b.online.title === "string") return await online(note, b.online);
