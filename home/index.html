@@ -41,7 +41,7 @@ svg.i{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .cov.on>img,.cov.on .scene{animation:zoom 8s cubic-bezier(.2,.6,.2,1) both}
 .gloss{position:absolute;z-index:3;top:-10%;bottom:-10%;left:0;width:38%;background:linear-gradient(90deg,#fff0,#ffffff57,#fff0);transform:translateX(-160%);pointer-events:none}.cov.on .gloss{animation:gloss 1.5s .15s cubic-bezier(.4,0,.2,1) both}
 .cov h1{position:absolute;z-index:2;left:0;right:0;top:calc(72px + env(safe-area-inset-top));text-align:center;color:var(--name,#fff);font-size:var(--fs);line-height:1.14;padding-bottom:.13em;letter-spacing:-.035em;white-space:nowrap;overflow:hidden}
-.cov h1 span{display:inline-block}.cov.on h1 span{animation:let .9s calc(.15s + var(--n)*.06s) cubic-bezier(.16,.9,.2,1) both}
+.cov h1 span{display:inline-block}.lined h1{font-variation-settings:"opsz" 28;font-weight:500;letter-spacing:-.005em;padding-inline:.04em}.lined h1 span{paint-order:stroke fill;-webkit-text-stroke:.05em #fff8ec;stroke-linejoin:round;filter:drop-shadow(0 .02em .05em #3c081673)}@media(max-width:600px){.lined h1 span{-webkit-text-stroke-width:.032em}}.cov.on h1 span{animation:let .9s calc(.15s + var(--n)*.06s) cubic-bezier(.16,.9,.2,1) both}
 .said{position:absolute;z-index:2;left:max(24px,env(safe-area-inset-left));right:62px;bottom:32px;display:grid;gap:14px;justify-items:start;max-width:560px}
 .said>*{opacity:1}.cov.on .said>*{animation:line .8s cubic-bezier(.16,.9,.2,1) both}.cov.on .said>:nth-child(1){animation-delay:.3s}.cov.on .said>:nth-child(2){animation-delay:.42s}.cov.on .said>:nth-child(3){animation-delay:.54s}
 .said b{display:block;font:500 var(--ls,clamp(32px,9.600vw,52px))/1.06 var(--head);letter-spacing:-.02em;text-wrap:balance;overflow-wrap:break-word}.said b+span{display:block;padding-top:5px}
@@ -88,6 +88,6 @@ form{display:grid;gap:16px}label.f{display:grid;gap:6px;font-weight:600;font-siz
 <script src="../groceries.js?v=4b655149"></script>
 <script src="../offline.js?v=f287fb4a"></script>
 <script src="../look/photos.js?v=4b181672"></script>
-<script src="home.js?v=29b117fc"></script>
+<script src="home.js?v=96ca46bb"></script>
 </body>
 </html>
