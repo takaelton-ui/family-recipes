@@ -22,7 +22,7 @@ begin
   insert into public.family_apps (id, name, about, url, color, ink, sort) values
     ('recipes', 'Our Recipes', 'Recipes, meals for the week, groceries', '/family-recipes/', '#14342B', '#ffffff', 1),
     ('library', 'Our Library', 'Books and games at home, and who has them', '/family-recipes/library/', '#6B1428', '#ffffff', 2),
-    ('labels', 'Home label printer', 'Labels for jars, cables and shelves', '/home-label-printer/', '#3D461E', '#ffffff', 3)
+    ('labels', 'Our Labels', 'Labels for jars, cables and shelves', '/home-label-printer/', '#3D461E', '#ffffff', 3)
   on conflict (id) do nothing;
   if first_time then
     create table public.app_access (

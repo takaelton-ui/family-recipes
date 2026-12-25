@@ -6,11 +6,11 @@
   const LIST = [
     ['recipes', 'Our Recipes', 'Recipes, meals for the week, groceries', '/family-recipes/', '#14342B', '#fff'],
     ['library', 'Our Library', 'Books and games at home, and who has them', '/family-recipes/library/', '#6B1428', '#fff'],
-    ['labels', 'Home label printer', 'Labels for jars, cables and shelves', '/home-label-printer/', '#3D461E', '#fff']
+    ['labels', 'Our Labels', 'Labels for jars, cables and shelves', '/home-label-printer/', '#3D461E', '#fff']
   ];
   const KEY = 'family-apps-menu', safe = u => /^(\/[^\/]|https:\/\/)/.test(u) && !/["'<> ]/.test(u), esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
   let menu = null; try { menu = JSON.parse(localStorage.getItem(KEY)); } catch { /* no storage: the standard list */ }
-  const rows = () => Array.isArray(menu?.apps) ? menu.apps.filter(a => safe(a.url)).map(a => [a.id, esc(a.name), esc(a.about), a.url, hex(a.color, '#171112'), hex(a.ink, '#ffffff')]) : LIST;
+  const rows = () => Array.isArray(menu?.apps) ? menu.apps.filter(a => safe(a.url)).map(a => [a.id, esc(String(a.name).replace('Home label printer', 'Our Labels')), esc(a.about), a.url, hex(a.color, '#171112'), hex(a.ink, '#ffffff')]) : LIST;
   // Call after signing in. Fetches what this person may see and remembers it on this phone for the menu.
   async function sync(sb) {
     try { const { data, error } = await sb.rpc('my_apps'); if (error) { if (/my_apps/.test(error.message)) forget(); return; } menu = data; localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* offline: keep the last list */ }

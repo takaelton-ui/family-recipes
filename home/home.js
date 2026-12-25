@@ -103,7 +103,7 @@
     return days >= 3 ? [`No backup since ${when}. Look at the family-backup repository in GitHub, under Actions.`, true] : saved.note ? [`Backup made ${when}, but please look: ${saved.note}.`, true] : [`Last backup ${when}`, false];
   }
   const body = () => `${backup()[1] ? `<p class="warn">${h(backup()[0])}</p>` : ''}${failed.length ? `<p class="warn" role="alert">${failed.join(' and ')} could not be loaded. Check your connection.</p>` : ''}${R || L ? `<section><h2>Today</h2>${now()}</section>` : ''}
-    <section><h2>Our apps</h2>${menu.apps.length ? `<div class="apps">${menu.apps.filter(a => good(a.url)).map(a => `<a href="${h(a.url)}" style="--c:${hex(a.color, '#171112')};--k:${hex(a.ink, '#ffffff')}"${/^https/.test(a.url) ? ' target="_blank" rel="noopener"' : ''}><b>${h(a.name)}</b><span>${h(a.about)}</span></a>`).join('')}</div>` : '<p>No apps have been chosen for you yet.</p>'}</section>
+    <section><h2>Our apps</h2>${menu.apps.length ? `<div class="apps">${menu.apps.filter(a => good(a.url)).map(a => `<a href="${h(a.url)}" style="--c:${hex(a.color, '#171112')};--k:${hex(a.ink, '#ffffff')}"${/^https/.test(a.url) ? ' target="_blank" rel="noopener"' : ''}><b>${h(String(a.name).replace('Home label printer', 'Our Labels'))}</b><span>${h(a.about)}</span></a>`).join('')}</div>` : '<p>No apps have been chosen for you yet.</p>'}</section>
     <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}`;
   function draw() {
     const t = new Date().getHours(), hi = t < 5 ? 'Good night' : t < 12 ? 'Good morning' : t < 18 ? 'Good afternoon' : 'Good evening';
