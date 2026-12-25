@@ -13,13 +13,13 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..700&family=Figtree:wght@400;500;600&display=swap">
 <style>
 /* Sister of Our Recipes: same type and square edges, claret in place of bottle green. The books carry the colour. */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#120c0d);--ink:light-dark(#171112,#f4eeec);--soft:light-dark(#655a5b,#b9acab);--line:light-dark(#ded7d7,#3b2f30);--fill:light-dark(#f6f2f2,#211819);--field:light-dark(#fff,#1a1213);--edge:light-dark(#8c8182,#8d7f7e);--band:light-dark(#f0d9dc,#3a131c);--act:light-dark(#6b1428,#9c2c46);--link:light-dark(#861a34,#f3a9b7);--bad:light-dark(#a32a10,#ff9b7c);--board:light-dark(#b98d63,#6d4c33);--under:light-dark(#8f6843,#4c3423);--head:"Bodoni Moda","Didot","Bodoni 72",Georgia,serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 "Instrument Sans",system-ui,sans-serif;-webkit-text-size-adjust:100%;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 "Figtree",system-ui,sans-serif;-webkit-text-size-adjust:100%;overflow-x:clip}
 h1,h2,h3,p,ul,fieldset{margin:0;padding:0;border:0}ul{list-style:none}
 h1,h2,h3{font-family:var(--head);font-weight:500;letter-spacing:-.012em;line-height:1.08;overflow-wrap:break-word;text-wrap:balance}h2{font-size:25px}h3{font-size:20px}
 button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;touch-action:manipulation}button:disabled{opacity:.5}
@@ -50,7 +50,7 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:15px}label.f>*{font-weigh
 .slot{height:var(--h);padding-bottom:14px;display:flex;align-items:flex-end}
 .spine{width:var(--w);height:var(--t);background:linear-gradient(90deg,#0003,#fff2 22%,#0000 45%,#0000 78%,#0004),var(--c);color:var(--k);writing-mode:vertical-rl;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;position:relative;overflow:hidden;transition:transform .15s}
 .spine::before,.spine::after{content:"";position:absolute;left:0;right:0;height:1px;background:currentColor;opacity:.55}.spine::before{top:6px}.spine::after{bottom:6px}
-.spine b{font:600 14.500px/1.15 var(--sf);flex:0 1 auto;max-width:34px;overflow:hidden;text-align:left}.spine i{flex:0 0 auto;max-height:36%;font:500 13px/1.1 "Instrument Sans",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
+.spine b{font:600 14.500px/1.15 var(--sf);flex:0 1 auto;max-width:34px;overflow:hidden;text-align:left}.spine i{flex:0 0 auto;max-height:36%;font:500 13px/1.1 "Figtree",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
 .spine:hover{transform:translateY(-6px)}.spine.out{background:none;color:var(--soft);outline:1.5px dashed var(--edge);outline-offset:-2px}
 .li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;padding:10px 0;border-bottom:1px solid var(--line)}.li b{display:block;font:500 18px/1.2 var(--head);overflow-wrap:anywhere}.li .soft{display:block;line-height:1.35}
 .mini img,.cover img{width:100%;height:100%;object-fit:cover;display:block}.li .mini:has(img){background:none}.mini img{object-fit:contain}.cover{position:relative}.cover img{position:absolute;inset:0}.given{display:flex;align-items:center;gap:10px}.given .stars svg{width:18px;height:18px;fill:currentColor}
@@ -70,7 +70,7 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:15px}label.f>*{font-weigh
 .shots{grid-template-columns:44px minmax(0,1fr);align-items:start}.shot{display:flex;align-items:center;gap:8px;cursor:pointer}.shot:focus-within{outline:3px solid var(--link)}
 /* book */
 .book{display:grid;grid-template-columns:minmax(110px,190px) minmax(0,1fr);gap:20px;align-items:end;background:var(--band);margin:-14px -20px 0;padding:24px 20px}
-.cover{aspect-ratio:2/3;background:linear-gradient(90deg,#0004,#fff1 5%,#0000 9%),var(--c);color:var(--k);padding:16px 12px 14px 20px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 20px #0004;overflow:hidden}.cover b{font:600 clamp(16px,4.300vw,23px)/1.1 var(--sf);overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}.cover i{font:500 13px/1.25 "Instrument Sans"}
+.cover{aspect-ratio:2/3;background:linear-gradient(90deg,#0004,#fff1 5%,#0000 9%),var(--c);color:var(--k);padding:16px 12px 14px 20px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 10px 20px #0004;overflow:hidden}.cover b{font:600 clamp(16px,4.300vw,23px)/1.1 var(--sf);overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}.cover i{font:500 13px/1.25 "Figtree"}
 .book h1{font-size:clamp(26px,7vw,42px);letter-spacing:-.03em}
 dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
 .who{padding-block:14px;border-top:1px solid var(--line);display:grid;gap:8px}.seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--fill)}.seg button{min-height:46px;font-weight:600;font-size:15px}.seg [aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -89,9 +89,9 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <script src="../config.js?v=f7088def"></script>
 <script src="../vendor/supabase.js?v=4ec3b7e8"></script>
 <script src="../apps.js?v=7c0f55bd"></script>
-<script src="../offline.js?v=9a76bf75"></script>
+<script src="../offline.js?v=f287fb4a"></script>
 <script src="store.js?v=925c5380"></script>
-<script src="app.js?v=5dcd8f05"></script>
+<script src="app.js?v=b5c9b56f"></script>
 <script>addEventListener('error',e=>{if(e.target.tagName==='IMG'){const c=e.target.closest('.real');if(c)c.classList.remove('real');e.target.remove()}},true)</script>
 </body>
 </html>

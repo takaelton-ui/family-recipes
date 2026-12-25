@@ -23,7 +23,7 @@ const range = b => b.minP ? b.maxP > b.minP ? `${b.minP}–${b.maxP} players` : 
 const play = b => [range(b), b.mins ? `${b.mins} min` : '', b.age ? `age ${b.age}+` : ''].filter(Boolean).join(' · ');
 const CLOTH = [['#6b1428','#f6dfc0'],['#14342b','#ecd9a0'],['#1d3557','#f3e6cf'],['#c98a1b','#22160a'],['#efe3cb','#40191f'],['#1b1718','#e8c987'],['#b5452b','#fff0dd'],['#4f6d7a','#fff'],['#55305c','#f2d9e6'],['#9aa67b','#1d2413'],['#d9a5a0','#3d1218'],['#2b5f75','#fdf0d5']];
 const hash = s => { let n = 7; for (const c of String(s)) n = (n * 31 + c.codePointAt(0)) >>> 0; return n; };
-const cloth = b => { const [c, k] = CLOTH[hash(words(b.series || b.title)) % CLOTH.length], n = hash(words(b.title) + 'x'); return `--c:${c};--k:${k};--sf:${n % 2 ? '&quot;Bodoni Moda&quot;,serif' : '&quot;Instrument Sans&quot;,sans-serif'}`; };
+const cloth = b => { const [c, k] = CLOTH[hash(words(b.series || b.title)) % CLOTH.length], n = hash(words(b.title) + 'x'); return `--c:${c};--k:${k};--sf:${n % 2 ? '&quot;Bodoni Moda&quot;,serif' : '&quot;Figtree&quot;,sans-serif'}`; };
 const size = b => { const n = hash(words(b.title) + 'size'), long = b.title.length > 17; return `--w:${long ? 50 + n % 9 : 32 + n % 13}px;--t:${(long ? 172 : 150) + (n >> 5) % 32}px`; };
 
 let ready = false, dead = '';

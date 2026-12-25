@@ -40,11 +40,12 @@ window.Photos = (function () {
     } finally { URL.revokeObjectURL(url); }
   }
   // Signed links for private photos: the better copy when there is one, otherwise the original.
+  const first = {}; // links to the originals, for judging how sharp a photo really is
   async function links(sb, ps) {
     const out = {}, raw = {}, better = new Set(); ps = [...new Set(ps)];
     for (let i = 0; i < ps.length; i += 100) {
       const part = ps.slice(i, i + 100), { data, error } = await sb.storage.from('photos').createSignedUrls([...part, ...part.map(hd)], 86400); if (error) throw error;
-      for (const x of data) if (x.signedUrl && !x.path.startsWith('hd/')) out[x.path] = raw[x.path] = x.signedUrl;
+      for (const x of data) if (x.signedUrl && !x.path.startsWith('hd/')) out[x.path] = raw[x.path] = first[x.path] = x.signedUrl;
       for (const x of data) if (x.signedUrl && x.path.startsWith('hd/')) { out[x.path.slice(3)] = x.signedUrl; better.add(x.path.slice(3)); }
     }
     return { out, raw, better };
@@ -59,5 +60,5 @@ window.Photos = (function () {
     if (!blob) { const r = await sb.storage.from('photos').download(p); if (r.error) throw r.error; blob = r.data; }
     const { error } = await sb.storage.from('photos').upload(hd(p), await improve(blob, o), { contentType: 'image/jpeg', cacheControl: '31536000' }); if (error && !/exists/i.test(error.message)) throw error;
   }
-  return { improve, links, all, add, hd };
+  return { first, improve, links, all, add, hd };
 })();

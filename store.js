@@ -162,11 +162,13 @@
         if (!ok({ data, error }).length) throw new Error('This item was removed on the other phone.');
       },
       stockDrop: async id => { ok(await sb.from('stock').delete().eq('id', id)); },
-      addPhoto: async f => { const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, await shrink(f), { contentType: 'image/jpeg', cacheControl: '31536000' })); return p; },
-      dropPhoto: async p => { ok(await sb.storage.from('photos').remove([p])); },
+      addPhoto: async f => { const p = crypto.randomUUID() + '.jpg'; const b = await shrink(f); ok(await sb.storage.from('photos').upload(p, b, { contentType: 'image/jpeg', cacheControl: '31536000' })); await window.Photos.add(sb, p, b).catch(e => console.warn('Only the original', e)); return p; },
+      // The better copies of older photos, made on this device. The originals stay.
+      betterPhotos: (ps, step, stopped) => window.Photos.all(sb, ps, {}, step, stopped),
+      dropPhoto: async p => { ok(await sb.storage.from('photos').remove([p, window.Photos.hd(p)])); },
       photoUrls: async ps => {
         const out = {}; if (s.offline) return await Off.get('recipe-photos') || out;
-        for (let i = 0; i < ps.length; i += 200) for (const x of ok(await sb.storage.from('photos').createSignedUrls(ps.slice(i, i + 200), 86400))) if (x.signedUrl) out[x.path] = x.signedUrl;
+        Object.assign(out, (await window.Photos.links(sb, ps)).out);
         if (ps.length > 1) Off.set('recipe-photos', out); return out;
       },
       oven: async body => { const { data, error } = await sb.functions.invoke('oven', { body }); if (error) { const gone = error.context && error.context.status === 404, e = new Error(gone ? 'The oven link is not set up in Supabase yet.' : /failed to send/i.test(error.message) ? 'The oven part in Supabase could not be reached. Check your connection, and that the function is named oven.' : error.message); e.net = !gone; throw e; } if (data.error) throw new Error(data.error); return data; },

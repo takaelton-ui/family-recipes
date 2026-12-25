@@ -11,7 +11,7 @@
   const kept = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { /* private browsing */ } return v || ''; };
   const LOOKS = { grid: 'Tiles', big: 'Large photos', rows: 'Compact list' }, SORTS = { name: 'name', cat: 'category', rating: 'rating', time: 'quickest', few: 'fewest ingredients', new: 'newest', home: 'what we have', luck: 'surprise me' };
   const K = window.Kitchen; let F = null, X = null; // F: the family screens, X: video per step, nutrition, posts and special shops. Set at the end
-  const ui = { k: {}, use: new Set(), metric: kept('metric') !== 'no', look: LOOKS[kept('look')] ? kept('look') : 'grid', luck: 1, owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', qty: {}, sent: '', usual: false, iq: '', sort: SORTS[kept('sort')] ? kept('sort') : 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
+  const ui = { k: {}, use: new Set(), metric: kept('metric') !== 'no', look: LOOKS[kept('look')] ? kept('look') : 'grid', luck: 1, owner: 'all', q: '', f: noFilter(), shelf: 'home', state: '', did: new Set(), qty: {}, sent: '', usual: false, iq: '', sort: SORTS[kept('sort')] ? kept('sort') : 'name', serves: {}, ticks: {}, step: 0, sections: null, section: '', pages: null, picked: new Set(), queue: [], at: 0 };
   let stack = [{ v: 'home' }], draft = null, dirty = false, seq = 0;
 
   // ---------- helpers ----------
@@ -200,27 +200,55 @@
     return K.inSteps(r.ingredients, r.steps).map(xs => xs.filter(x => !seen.has(x.n) && seen.add(x.n)).map(x => { const i = r.ingredients[x.n], q = amt(i, k); return q ? { q, name: i.en || i.nl, all: x.times > 1 } : null; }).filter(Boolean));
   }
   const needLine = xs => xs.length ? `<span class="uses">${xs.map(x => `<span><b>${esc(x.q)}</b> ${esc(x.name)}${x.all ? ' (in total)' : ''}</span>`).join('')}</span>` : '';
+  // ---------- one step, cut into short actions ----------
+  const TONES = ['#7a3e12', '#1d4a5c', '#855509', '#5b2340', '#7c2413', '#23304f', '#1f4a3a'];
+  // Only cuts between sentences; every word stays. "Make the sauce: ..." gives the step its name.
+  function parts(text) {
+    let t = String(text).trim(), title = ''; const m = /^([^.:!?\n]{3,46}):\s+(?=\S)/.exec(t); if (m && !/\d$/.test(m[1])) { title = m[1]; t = t.slice(m[0].length); }
+    const out = []; let from = 0, deep = 0;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i]; if (c === '(') deep++; else if (c === ')') deep = Math.max(0, deep - 1);
+      if (c === '\n' || /[.!?]/.test(c) && !deep && /^["”’')]*\s+["“‘'(]?[A-ZÀ-Ý0-9]/.test(t.slice(i + 1, i + 8)) && !/\b(approx|min|mins|tbsp|tsp|oz|lb|lbs|hr|hrs|no|vs|ca|e\.g|i\.e|st|dr|mr|mrs)$/i.test(t.slice(from, i))) { let e = i + 1; while (/["”’')]/.test(t[e] || '')) e++; out.push(t.slice(from, e).trim()); from = e; }
+    }
+    out.push(t.slice(from).trim()); const xs = [];
+    for (const x of out) if (x) { if (xs.length && (x.length < 14 || /^\(/.test(x) && x.length < 60)) xs[xs.length - 1] += ' ' + x; else xs.push(x); }
+    if (!title && xs.length > 1 && xs[0].length <= 38 && !/[(!?]/.test(xs[0])) title = xs.shift().replace(/\.$/, '');
+    return { title, xs };
+  }
+  const stepText = t => { const p = parts(t); return `${p.title ? `<h3>${esc(p.title)}</h3>` : ''}${p.xs.map(x => `<p>${esc(x)}</p>`).join('')}`; };
   function cookParts(r) { // only these change between steps, so a playing video keeps playing
-    const n = ui.step = Math.min(ui.step, r.steps.length - 1), s = r.steps[n], t = stepMinutes(s.text), last = n === r.steps.length - 1;
+    const n = ui.step = Math.min(ui.step, r.steps.length - 1), N = r.steps.length, s = r.steps[n], t = stepMinutes(s.text), last = n === N - 1, p = parts(words(s.text)), solo = !p.title && p.xs.length === 1, need = stepNeeds(r)[n], own = s.photo && db.photos[s.photo], pic = own || r.photo_path && db.photos[r.photo_path];
+    const on = i => ui.did.has(r.id + '.' + n + '.' + i);
     return {
-      prog: r.steps.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join(''),
-      now: `${shot(s)}<span class="n">Step ${n + 1} of ${r.steps.length}</span><p>${esc(words(s.text))}</p>${needLine(stepNeeds(r)[n])}${F.ovenBtn(K.oven(r.steps).steps[n], 'time')}${t ? `<button class="btn time" data-do="timer" data-m="${t}" data-l="${esc('Step ' + (n + 1) + ', ' + r.title)}">${icon('clock')}Start ${time(t)} timer</button>` : ''}`,
-      nav: `<button class="btn second" data-do="prev" aria-label="Previous step" ${n ? '' : 'disabled'}>${icon('back')}</button><button class="btn" data-do="${last ? 'done' : 'next'}">${last ? 'Finish' : 'Next step'}</button>`
+      n, N, tone: TONES[n % TONES.length],
+      prog: r.steps.map((_, i) => `<button data-do="tostep" data-n="${i}" aria-label="Go to step ${i + 1}"${i === n ? ' aria-current="step"' : ''}><i class="${i <= n ? 'on' : ''}"></i></button>`).join(''),
+      now: `<article class="sc"><div class="art${pic ? '' : ' plain'}">${pic ? `<img alt="${own ? 'Photo of this step' : ''}" src="${esc(pic)}" style="--z:${own ? 1 : (1 + 1.500 * (N - 1 - n) / Math.max(1, N - 1)).toFixed(2)}">` : window.Icons.dish(r).svg}<span class="num"><b class="foil">${n + 1}</b></span></div><div class="in">
+        ${p.title ? `<h2>${esc(p.title)}</h2>` : ''}${need.length ? `<div class="chipset">${need.map(x => `<span><b>${esc(x.q)}</b> ${esc(x.name)}${x.all ? ', in total' : ''}</span>`).join('')}</div>` : ''}
+        ${solo ? `<p class="solo">${esc(p.xs[0])}</p>` : `<div class="todo">${p.xs.map((x, i) => `<button data-do="did1" data-n="${i}" aria-pressed="${on(i)}"><span class="ok">${icon('check')}</span><span>${esc(x)}</span></button>`).join('')}</div>`}
+        ${t ? `<button class="time" data-do="timer" data-m="${t}" data-l="${esc('Step ' + (n + 1) + ', ' + r.title)}">${icon('clock')}<span><b>${time(t)}</b>Start the timer</span></button>` : ''}${F.ovenBtn(K.oven(r.steps).steps[n], 'time')}</div></article>`,
+      nav: `<button class="back" data-do="prev" aria-label="Previous step" ${n ? '' : 'disabled'}>${icon('back')}</button><button class="on${!solo && p.xs.length && p.xs.every((_, i) => on(i)) ? ' ready' : ''}" data-do="${last ? 'done' : 'next'}">${last ? 'Finish' : 'Next step'}</button>`
     };
   }
   function turn(d) {
-    ui.step += d; const p = cookParts(db.recipes.find(x => x.id === top().id)), el = $('.cook');
-    $('.prog', el).innerHTML = p.prog; $('.now', el).innerHTML = p.now; $('.nav', el).innerHTML = p.nav; X.onTurn(db.recipes.find(x => x.id === top().id)); el.scrollTo(0, 0); $('.nav .btn:last-child', el).focus({ preventScroll: true });
+    const r = db.recipes.find(x => x.id === top().id), was = ui.step; ui.step = Math.max(0, Math.min(r.steps.length - 1, ui.step + d)); if (ui.step === was) return;
+    const p = cookParts(r), el = $('.cook'), now = $('.now', el), old = $('.sc', now);
+    $('.prog', el).innerHTML = p.prog; $('.count', el).textContent = 'Step ' + (p.n + 1) + ' of ' + p.N; el.style.setProperty('--c', p.tone); now.innerHTML = p.now; $('.nav', el).innerHTML = p.nav;
+    if (old && !matchMedia('(prefers-reduced-motion: reduce)').matches) { old.classList.add('gone', d > 0 ? 'left' : 'right'); old.setAttribute('aria-hidden', 'true'); now.append(old); setTimeout(() => old.remove(), 650); $('.sc', now).classList.add(d > 0 ? 'rise' : 'drop'); }
+    X.onTurn(r); el.scrollTo(0, 0); $('.nav .on', el).focus({ preventScroll: true });
   }
+  let swipe = null; // a sideways swipe on the card turns the step
+  root.addEventListener('pointerdown', e => { swipe = e.target.closest('.sc') && e.isPrimary ? [e.clientX, e.clientY] : null; });
+  root.addEventListener('pointerup', e => { if (!swipe) return; const [x, y] = swipe, dx = e.clientX - x, dy = e.clientY - y; swipe = null; if (Math.abs(dx) > 64 && Math.abs(dx) > 1.6 * Math.abs(dy)) turn(dx < 0 ? 1 : -1); });
+  root.addEventListener('pointercancel', () => { swipe = null; });
 
   // ---------- screens ----------
   const views = {
     login: () => door('<h1>' + window.Logo.tall + '</h1><form data-form="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button></form>'),
     stranger: () => door('<h1>No access yet</h1><p>You are signed in, but this account may not use Our Recipes. The person who manages the family can change that.</p><button class="btn" data-do="apps">Our apps</button><button class="btn second" data-do="signout">Sign out</button>'),
 
-    home: () => `<div><div class="shelf"><div class="wrap"><p class="folio"><span>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>${window.FamilyApps ? `<button class="apps" data-do="apps" aria-label="Our apps">${window.FamilyApps.icon}</button>` : ''}<button data-do="settings" aria-label="You and settings">${member(S.me) ? face(member(S.me)) : icon('person')}</button></p><h1>${window.Logo.side}</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}
-      <div class="find"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Dish, ingredient, tag…" value="${esc(ui.q)}"></label><button class="icon sift" data-do="filters" aria-label="Filters">${icon('filter')}<i id="fn" hidden></i></button></div></div></div>
-      <main class="wrap">${F.shortcuts()}<div id="with"></div><div id="lead"></div><div id="picks"></div><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
+    home: () => `<div class="front"><div id="lead"></div><div class="shelf"><div class="wrap"><p class="folio">${window.FamilyApps ? `<button class="apps" data-do="apps" aria-label="Our apps"><svg width="32" height="24" viewBox="0 0 32 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2 6h28M2 17h18"/></svg></button>` : ''}<button data-do="settings" aria-label="You and settings">${member(S.me) ? face(member(S.me)) : icon('person')}</button></p><h1>${window.Logo.side}</h1>${S.demo ? '<p class="demo">These are example recipes. Changes are not kept.</p>' : ''}</div></div>
+      <div class="deep"><div class="wrap"><div class="find"><label class="search">${icon('search')}<input id="q" type="search" enterkeyhint="search" aria-label="Search recipes" placeholder="Dish, ingredient, tag…" value="${esc(ui.q)}"></label><button class="icon sift" data-do="filters" aria-label="Filters">${icon('filter')}<i id="fn" hidden></i></button></div>${F.shortcuts()}<div id="with"></div><div id="week"></div></div></div>
+      <main class="wrap"><div id="picks"></div><div class="chips" role="group" aria-label="Whose recipes">${[['all', 'All', ''], ...db.members.map(m => [m.user_id, m.name, face(m)]), ['both', 'Both', '']].map(([k, l, a]) => `<button data-do="owner" data-k="${esc(k)}" aria-pressed="${ui.owner === k}">${a}${esc(l)}</button>`).join('')}</div>
       <div id="cats" class="cats" role="group" aria-label="Category"></div><div id="pills" class="pills"></div>
       <div class="sort"><span id="count" role="status"></span><label>Sort by <select id="sort">${Object.entries(SORTS).filter(([k]) => k !== 'home' || stocked()).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label></div>
       <div class="looks" role="group" aria-label="How to show the recipes">${Object.entries(LOOKS).map(([k, l]) => `<button class="icon" data-do="look" data-k="${k}" aria-pressed="${ui.look === k}" aria-label="${l}" title="${l}">${icon(k)}</button>`).join('')}</div>
@@ -294,7 +322,7 @@
         ${F.did(r)}<div class="key"><div><b>${r.minutes ? time(r.minutes) : 'Not set'}</b><span>Time</span></div><div><b>${r.ingredients.filter(i => !i.head).length}</b><span>Ingredients</span></div><div><b>${s ? s.toFixed(1) : 'None'}</b><span>Rating</span></div></div>
         ${F.gapBox(r)}<div class="cols"><div><div class="row"><h2>Ingredients</h2><div class="step"><button data-do="less" aria-label="Fewer servings">${icon('minus')}</button><span>${portions(r)}</span><button data-do="more" aria-label="More servings">${icon('plus')}</button></div></div>
         <div class="adj">${r.ingredients.some(i => !i.head && T.numbers(i.amount).length) ? `<button class="link" data-do="${ui.k[r.id] ? 'unscale' : 'scale'}">${ui.k[r.id] ? 'Back to the normal amounts' : 'We have a different amount'}</button>` : ''}${mixed(r) ? `<button class="link" data-do="metric">${ui.metric ? 'Show as written, in cups or °F' : 'Show in grams and °C'}</button>` : ''}</div>${homeBox(r)}${r.ingredients.length ? ingList(r, factor(r), stocked()) + planBtn(r) : safeUrl(r.source_url) ? `<p>Only the link was saved so far.</p>${S.demo ? '' : '<button class="btn" data-do="fill">Get the recipe from the website</button>'}` : '<p class="muted">No ingredients yet. Edit the recipe to add them.</p>'}</div>
-        <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}${X.tools(r)}` : ''}${r.steps.length ? `<h2>Method</h2>${F.ovenBtn(K.oven(r.steps).main)}<ol class="method">${(needs => r.steps.map((x, i) => `<li><span>${esc(words(x.text))}${needLine(needs[i])}${shot(x)}${X.watch(r, i)}</span></li>`).join(''))(stepNeeds(r))}</ol>` : ''}
+        <div>${r.video_url ? `<h2>Video</h2>${videoBox(r)}${X.tools(r)}` : ''}${r.steps.length ? `<h2>${r.steps.length === 1 ? 'One step' : (['', '', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][r.steps.length] || r.steps.length) + ' steps'}</h2>${F.ovenBtn(K.oven(r.steps).main)}<ol class="method">${(needs => r.steps.map((x, i) => `<li style="--c:${TONES[i % TONES.length]}"><b class="foil" aria-hidden="true">${i + 1}</b><div>${stepText(words(x.text))}${needLine(needs[i])}${shot(x)}${X.watch(r, i)}</div></li>`).join(''))(stepNeeds(r))}</ol>` : ''}
         ${r.notes ? `<h2>Notes</h2><p class="notes">${linked(words(r.notes))}</p>` : ''}
         ${X.foodBox(r)}
         ${F.made(r)}
@@ -302,13 +330,13 @@
           return `<div><span class="name">${face(m)}${esc(m.name)}</span><span class="stars" ${mine ? 'role="group" aria-label="Your rating"' : `role="img" aria-label="${v0 ? v0 + ' of 5 stars' : 'Not rated'}"`}>${[1, 2, 3, 4, 5].map(v => mine ? `<button data-do="rate" data-v="${v}" aria-label="${v} star${v > 1 ? 's' : ''}" aria-pressed="${v === v0}">${star(v <= v0)}</button>` : `<i>${star(v <= v0)}</i>`).join('')}</span></div>`; }).join('')}</section>
         ${from || safeUrl(r.source_url) ? `<p class="muted">${from || ''}${from && safeUrl(r.source_url) ? '. ' : ''}${safeUrl(r.source_url) ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer">Open the original page</a>` : ''}</p>` : ''}
         ${safeUrl(r.source_url) ? `<p class="onlyprint">${esc(r.source_url)}</p>` : ''}<button class="btn plain" data-do="delete">Delete recipe</button></div></div></div></div>
-        ${r.steps.length ? `<div class="dock"><button class="btn" data-do="cook">${icon('play')}Start cooking</button></div>` : ''}</main>`;
+        ${r.steps.length ? `<div class="dock"><button class="btn" data-do="cook">Start cooking</button></div>` : ''}</main>`;
     },
 
     cook: ({ id }) => {
-      const r = db.recipes.find(x => x.id === id), p = cookParts(r);
-      return `<main class="cook"><header><button class="icon" data-do="back" aria-label="Back to the recipe">${icon('back')}</button><h1>${esc(r.title)}</h1></header>
-        <div class="prog" aria-hidden="true">${p.prog}</div>${X.timed(r) ? `<div class="stage">${videoBox(r)}</div>` : ''}<div class="now" aria-live="polite">${p.now}</div>
+      const r = db.recipes.find(x => x.id === id), p = cookParts(r), pic = r.photo_path && db.photos[r.photo_path];
+      return `<main class="cook" style="--c:${p.tone}"><div class="haze" aria-hidden="true">${pic ? `<img alt="" src="${esc(pic)}">` : ''}</div><header><button class="round" data-do="back" aria-label="Back to the recipe">${icon('back')}</button><h1><small>${esc(r.title)}</small><span class="count" role="status">Step ${p.n + 1} of ${p.N}</span></h1><button class="round" data-do="allsteps" aria-label="See all steps">${icon('list')}</button></header>
+        <div class="prog">${p.prog}</div>${X.timed(r) ? `<div class="stage">${videoBox(r)}</div>` : ''}<div class="now" aria-live="polite">${p.now}</div>
         ${r.video_url && !X.timed(r) ? `<details><summary>Video<span class="chev">${icon('down')}</span></summary>${videoBox(r)}</details>` : ''}
         <details><summary>Ingredients${r.servings ? ' for ' + (ui.serves[id] || r.servings) : ''}<span class="chev">${icon('down')}</span></summary>${ingList(r, factor(r))}</details>
         <div class="nav">${p.nav}</div></main>`;
@@ -364,7 +392,7 @@
         <div class="dock"><button class="btn" id="save">${q && ui.at < q - 1 ? 'Save and check next' : 'Save recipe'}</button></div></form></main>`;
     },
 
-    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Bosch oven</h2><p class="muted">Send the heating type, temperature and time of a recipe to the oven.</p><button class="btn second" data-do="oven">Open the oven</button><h2>Nutrition</h2><p class="muted">Calories, protein, carbs and fat per portion, estimated for all recipes at once.</p><button class="btn second" data-do="foods">Nutrition of our recipes</button><h2>Save from the Share button</h2><p class="muted">Send a recipe to this app from Safari, YouTube or another app. Set it up once per iPhone:</p><ol class="how"><li>Open the Shortcuts app and tap + for a new shortcut.</li><li>Add the action Open URLs. In its URL field, paste the address below, and put Shortcut Input straight behind it.</li><li>Tap the i, turn on Show in Share Sheet, and accept only URLs and Safari web pages.</li><li>Name it Save recipe. It then appears when you tap Share on a recipe page.</li></ol><button class="btn second" data-do="copyadd">Copy the address</button><p class="muted">The shortcut opens Safari, so sign in there once.</p><h2>Backup</h2><p class="muted">Saves all recipes, ratings, Dutch names and what is at home in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
+    settings: () => { const m = member(S.me); return `<div>${bar('You')}<main class="page" style="padding-bottom:110px">${m ? `<div class="row" style="justify-content:flex-start">${face(m)}<h2>${esc(m.name)}</h2></div><p class="muted">${db.recipes.filter(r => r.owner_id === S.me).length} of the ${db.recipes.length} recipes are yours.</p>` : ''}${S.demo ? '<p>Backup, password and sign out appear here in the real app.</p>' : `<h2>Better photos</h2><p class="muted" id="hdsay" role="status">Enlarges and sharpens the photos and corrects light and colour. The originals stay. New photos get this by themselves.</p><button class="btn second" data-do="better">${ui.hd ? 'Stop' : 'Improve all photos'}</button><h2>Bosch oven</h2><p class="muted">Send the heating type, temperature and time of a recipe to the oven.</p><button class="btn second" data-do="oven">Open the oven</button><h2>Nutrition</h2><p class="muted">Calories, protein, carbs and fat per portion, estimated for all recipes at once.</p><button class="btn second" data-do="foods">Nutrition of our recipes</button><h2>Save from the Share button</h2><p class="muted">Send a recipe to this app from Safari, YouTube or another app. Set it up once per iPhone:</p><ol class="how"><li>Open the Shortcuts app and tap + for a new shortcut.</li><li>Add the action Open URLs. In its URL field, paste the address below, and put Shortcut Input straight behind it.</li><li>Tap the i, turn on Show in Share Sheet, and accept only URLs and Safari web pages.</li><li>Name it Save recipe. It then appears when you tap Share on a recipe page.</li></ol><button class="btn second" data-do="copyadd">Copy the address</button><p class="muted">The shortcut opens Safari, so sign in there once.</p><h2>Backup</h2><p class="muted">Saves all recipes, ratings, Dutch names and what is at home in one file. Photos are not included.</p><button class="btn second" data-do="backup">Save a backup</button><h2>Password</h2><form data-form="password"><input type="text" name="username" autocomplete="username" hidden><label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="btn second">Change password</button></form><button class="btn plain" data-do="signout">Sign out</button>`}</main>${tabs('settings')}</div>`; }
   };
 
   const UNITS = ['', 'g', 'kg', 'ml', 'cl', 'dl', 'l', 'tsp', 'tbsp', 'cup', 'pinch', 'handful', 'slice', 'can', 'jar', 'pack', 'bunch', 'oz', 'lb', 'mg'];
@@ -401,24 +429,32 @@
   }
   const mainName = k => (K.MAINS.find(m => m[0] === k) || [k, k])[1];
   const nameOf = k => { const u = usage().by.get(k); return u ? u.item.en : k; };
-  // The cover story: a recipe with a good photo that fits the time of day, another one every day.
+  // The covers: recipes with a good photo that fit the time of day, others every day. They slide by until you touch them.
   const notLead = () => { try { return JSON.parse(localStorage.getItem('notlead') || '[]'); } catch (e) { return []; } };
-  function lead(show) {
+  let sliding = 0;
+  async function lead(show) {
     const Z = window.Season, now = new Date(), box = $('#lead'), day = Math.floor(now / 864e5), off = notLead(), all = show ? db.recipes.filter(r => db.photos[r.photo_path] && r.category !== 'Ideas' && !off.includes(r.id)) : [];
     const turn = r => { let h = day; for (const c of String(r.id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return Math.imul(h ^ h >>> 15, 2246822507) >>> 0; }, mix = l => l.sort((a, b) => turn(a) - turn(b));
-    const xs = [...mix(all.filter(r => Z.fits(r, now))), ...mix(all.filter(r => !Z.fits(r, now)))];
-    if (!xs.length) { box.innerHTML = ''; return; }
-    if (box.firstChild) return;
-    let k = 0;
-    const next = () => {
-      if (k >= Math.min(xs.length, 40) || !box.isConnected) return;
-      const r = xs[k++], im = new Image();
-      im.onerror = next;
-      im.onload = () => { if (im.naturalWidth < 460 || im.naturalHeight < 300) return next(); if (!box.isConnected || box.firstChild || ui.q || active(ui.f) || ui.f.cat || ui.owner !== 'all') return;
-        box.innerHTML = `<button class="lead" data-do="open" data-id="${esc(r.id)}"><span class="shotbox"></span><span class="said">${Z.fits(r, now) ? `<small>${Z.MEALS[Z.meal(now)][1]}</small>` : ''}<b>${esc(r.title)}</b><span>${esc([r.cuisine, r.category, r.minutes ? time(r.minutes) : ''].filter(Boolean).join(', '))}</span></span></button><button class="link other" data-do="unlead" data-id="${esc(r.id)}">Not this one, show another</button>`; im.alt = ''; $('.shotbox', box).append(im); };
-      im.src = db.photos[r.photo_path];
-    };
-    next();
+    const tonight = (db.meals || []).filter(m => m.day === K.iso(now) && m.recipe_id).map(m => all.find(r => r.id === m.recipe_id)).filter(Boolean);
+    const xs = [...new Set([...tonight, ...mix(all.filter(r => Z.fits(r, now))), ...mix(all.filter(r => !Z.fits(r, now)))])];
+    const front = $('.front'); if (!xs.length) { clearInterval(sliding); box.innerHTML = ''; front.classList.remove('led'); return; }
+    if (box.firstChild || box.dataset.busy) return; box.dataset.busy = 1;
+    // The size of the original decides, because a small photo stays soft on a whole screen.
+    const fine = r => new Promise(ok => { const im = new Image(), t = setTimeout(ok, 6000, false); im.onload = () => { clearTimeout(t); ok(im.naturalWidth >= 460 && im.naturalHeight >= 440); }; im.onerror = () => { clearTimeout(t); ok(false); }; im.src = (window.Photos.first || {})[r.photo_path] || db.photos[r.photo_path]; });
+    const got = []; for (let k = 0; k < Math.min(xs.length, 40) && got.length < 4 && box.isConnected; k += 5) { const part = xs.slice(k, k + 5), good = await Promise.all(part.map(fine)); part.forEach((r, i) => { if (good[i] && got.length < 4) got.push(r); }); }
+    delete box.dataset.busy; if (!box.isConnected || box.firstChild || !got.length || ui.q || active(ui.f) || ui.f.cat || ui.owner !== 'all') return;
+    front.classList.add('led');
+    box.innerHTML = `<div class="reel" tabindex="0" role="group" aria-label="Dishes for today">${got.map(r => `<div class="cov"><img alt="" src="${esc(db.photos[r.photo_path])}"><span class="shade"></span><div class="said"><small>${tonight.includes(r) ? 'On the plan for today' : Z.fits(r, now) ? Z.MEALS[Z.meal(now)][1] : esc([r.cuisine, r.category].filter(Boolean).join(', '))}${r.minutes ? ', ' + time(r.minutes) : ''}</small><h2>${esc(r.title)}</h2><button class="white" data-do="open" data-id="${esc(r.id)}">Cook this</button></div></div>`).join('')}</div><div class="dots">${got.map((r, i) => `<button data-n="${i}" aria-label="Show ${esc(r.title)}"><i></i></button>`).join('')}</div><button class="other" data-do="unlead">Not this one</button>`;
+    const reel = $('.reel', box), cs = $$('.cov', box), dots = $$('.dots button', box), still = matchMedia('(prefers-reduced-motion: reduce)').matches; let at = 0, held = false;
+    const show1 = i => { at = i; box.dataset.id = got[i].id; cs.forEach((c, k) => c.classList.toggle('on', k === i)); dots.forEach((d, k) => k === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')); }, to = i => reel.scrollTo({ left: i * reel.clientWidth, behavior: still ? 'auto' : 'smooth' }); show1(0);
+    reel.addEventListener('scroll', () => { const i = Math.round(reel.scrollLeft / Math.max(1, reel.clientWidth)); if (i !== at && cs[i]) show1(i); }, { passive: true });
+    for (const n of ['pointerdown', 'touchstart', 'wheel']) reel.addEventListener(n, () => { held = true; }, { passive: true }); dots.forEach((d, i) => { d.onclick = () => { held = true; to(i); }; });
+    clearInterval(sliding); if (!still && cs.length > 1) sliding = setInterval(() => { if (!reel.isConnected) return clearInterval(sliding); if (!held && !document.hidden && scrollY < 200 && !document.querySelector('family-apps')) to((at + 1) % cs.length); }, 6500);
+  }
+  function week(show) {
+    const box = $('#week'), today = K.iso(new Date()), xs = show ? (db.meals || []).filter(m => m.day >= today && m.recipe_id).sort((a, b) => a.day < b.day ? -1 : 1).slice(0, 8).map(m => [m, db.recipes.find(r => r.id === m.recipe_id)]).filter(x => x[1]) : [];
+    const name = d => { const n = Math.round((new Date(d + 'T12:00') - new Date(today + 'T12:00')) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long' }); };
+    box.innerHTML = xs.length ? `<div class="row"><h2>This week</h2><button class="link" data-do="week">Plan</button></div><div class="track">${xs.map(([m, r]) => `<button class="plan" data-do="open" data-id="${esc(r.id)}"><span class="pic">${picture(r)}</span><small>${name(m.day)}</small><b>${esc(r.title)}</b></button>`).join('')}</div>` : '';
   }
   function list() {
     const q = T.norm(ui.q), n = active(ui.f), title = r => T.norm(r.title).includes(q) ? 0 : 1, gap = r => usage().of.get(r.id).size ? lacks(r).length : 1e6;
@@ -430,7 +466,7 @@
     $('#cats').innerHTML = cs.size > 1 ? ['', ...CATS.filter(c => cs.has(c)), ...[...cs.keys()].filter(c => !CATS.includes(c))].map(c => `<button data-do="cat" data-v="${esc(c)}" aria-pressed="${ui.f.cat === c}">${esc(c || 'Everything')}</button>`).join('') : '';
     const f = ui.f, ps = [f.cuisine && ['cuisine', f.cuisine], f.tag && ['tag', f.tag], ...f.main.map(k => ['main', mainName(k), k]), f.max && ['max', 'Up to ' + time(f.max)], f.min && ['min', f.min + ' stars or more'], f.extra && ['extra', EXTRA[f.extra][0]], f.miss && ['miss', MISS[f.miss][0]], ...f.has.map(k => ['has', 'With ' + nameOf(k).toLowerCase(), k]), ...f.not.map(k => ['not', 'No ' + nameOf(k).toLowerCase(), k])].filter(Boolean);
     $('#pills').innerHTML = ps.map(([k, l, v]) => `<button data-do="unpill" data-k="${k}" data-v="${esc(v || '')}" aria-label="Remove filter: ${esc(l)}">${esc(l)}${icon('close')}</button>`).join('') + (ps.length > 1 ? '<button class="link" data-do="nofilter">Clear all</button>' : '');
-    const calm = !q && !n && !ui.f.cat && ui.owner === 'all'; cookWith(); lead(calm); recommend(calm);
+    const calm = !q && !n && !ui.f.cat && ui.owner === 'all'; cookWith(); week(calm); lead(calm && (document.activeElement || {}).id !== 'q'); recommend(calm);
     const head = c => `<h2 class="part">${esc(c || 'No category')}</h2>`; $('#list').className = 'list look-' + ui.look;
     $('#list').innerHTML = rs.map((r, i) => (ui.sort === 'cat' && !q && (!i || rs[i - 1].category !== r.category) ? head(r.category) : '') + card(r)).join('')
       || `<div class="empty"><span class="pic">${window.Icons.dish({ title: '' }).svg}</span><h2>${db.recipes.length ? 'Nothing matches' : 'No recipes yet'}</h2><p>${db.recipes.length ? 'Try another word or fewer filters.' : 'Tap Add to bring in the first one.'}</p>${n || ui.q ? '<button class="btn second" data-do="nofilter">Clear search and filters</button>' : ''}</div>`;
@@ -583,6 +619,7 @@
     if (row.dataset.row === 'head') { $('h3', row).textContent = field(row, 'head').value || 'New heading'; return; }
     $('summary', row).innerHTML = gist(Object.fromEntries(['amount', 'unit', 'en', 'nl', 'note'].map(k => [k, field(row, k).value.trim()])));
   }
+  root.addEventListener('focusout', e => { if (e.target.id === 'q' && !ui.q) setTimeout(() => { if (top().v === 'home' && $('#lead') && !$('#lead').firstChild) list(); }, 250); });
   root.addEventListener('input', e => {
     const x = e.target;
     if (x.id === 'q') { ui.q = x.value; list(); return; }
@@ -734,10 +771,15 @@
     fill: async () => { const r = db.recipes.find(x => x.id === top().id); toast('Getting the recipe…'); const page = await S.fetchPage(r.source_url), w = Web.read(page.html, page.url); if (!w) throw new Error('No recipe was found on this page. Open the original page and use Paste text.');
       const d = JSON.parse(JSON.stringify(r)); Object.assign(d, { ingredients: w.ingredients, steps: w.steps, servings: w.servings || d.servings, minutes: w.minutes || d.minutes, video_url: d.video_url || w.video_url, food: w.food }); await fetchPhotos(d, d.photo_path ? null : w.image, S.fetchImage); if (top().v !== 'recipe') return; openDraft(d); dirty = true; },
     tick: b => { const id = top().id, set = ui.ticks[id] = ui.ticks[id] || new Set(), n = +b.dataset.n; set[set.has(n) ? 'delete' : 'add'](n); b.setAttribute('aria-pressed', set.has(n)); },
-    cook: () => { ui.step = 0; go('cook', { id: top().id }); return awake(); },
+    cook: () => { ui.step = 0; ui.did = new Set(); go('cook', { id: top().id }); return awake(); },
     next: () => turn(1), prev: () => turn(-1),
+    did1: b => { const k = top().id + '.' + ui.step + '.' + b.dataset.n, on = !ui.did.has(k); on ? ui.did.add(k) : ui.did.delete(k); b.setAttribute('aria-pressed', on); $('.cook .nav .on').classList.toggle('ready', $$('.todo button').every(x => x.getAttribute('aria-pressed') === 'true')); },
+    tostep: b => { const n = +b.dataset.n; if ($('.steplist')) $('.steplist').remove(); turn(n - ui.step); },
+    allsteps: () => { const r = db.recipes.find(x => x.id === top().id), d = document.createElement('div'); d.className = 'steplist'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'All steps');
+      d.innerHTML = `<header><button class="link" data-do="closesteps">${icon('back')}Back</button></header><h2>All steps</h2>${r.steps.map((s, i) => { const p = parts(words(s.text)); return `<button data-do="tostep" data-n="${i}" style="--c:${TONES[i % TONES.length]}"${i === ui.step ? ' aria-current="step"' : ''}><b class="foil">${i + 1}</b><span><b>${esc(p.title || p.xs[0])}</b>${p.title && p.xs[0] ? `<small>${esc(p.xs.join(' '))}</small>` : ''}</span></button>`; }).join('')}`; $('.cook').append(d); $('button', d).focus(); },
+    closesteps: () => { $('.steplist').remove(); $('[data-do=allsteps]').focus(); },
     play: b => { const f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + b.dataset.v + '?autoplay=1&playsinline=1&rel=0' + (+b.dataset.t ? '&start=' + b.dataset.t : ''); f.title = 'Recipe video'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; b.parentNode.replaceChildren(f); },
-    unlead: b => { try { localStorage.setItem('notlead', JSON.stringify([...notLead(), b.dataset.id].slice(-300))); } catch (e) { /* private browsing: only for now */ } $('#lead').innerHTML = ''; lead(true); },
+    unlead: b => { try { localStorage.setItem('notlead', JSON.stringify([...notLead(), b.closest('#lead').dataset.id].slice(-300))); } catch (e) { /* private browsing: only for now */ } $('#lead').innerHTML = ''; lead(true); },
     look: b => { ui.look = b.dataset.k; kept('look', ui.look); $$('.looks button').forEach(x => x.setAttribute('aria-pressed', x === b)); list(); },
     links: () => go('links'), 'links-go': () => linksGo(), 'links-drop': () => linksDrop(), web: () => go('web'), scan: () => go('scan'), done: async () => { const r = db.recipes.find(x => x.id === top().id); await back(); if (db.diary || db.plan && stocked() && lacks(r).length < usage().of.get(r.id).size) usedUp(r); else toast('Enjoy your meal'); },
     timer: b => { startTimer(+b.dataset.m, b.dataset.l); toast('Timer started. You can start another one in the next step.'); },
@@ -761,6 +803,12 @@
     'pick-all': () => { const have = new Set(db.recipes.map(r => r.onenote_id)); ui.picked = ui.picked.size ? new Set() : new Set(ui.pages.filter(p => !have.has(p.id)).map(p => p.id)); again(); },
     import: () => { ui.queue = ui.pages.filter(p => ui.picked.has(p.id)); ui.at = 0; return nextInQueue(true); },
     skip: async () => { if (await leave()) return nextInQueue(); },
+    better: async b => {
+      if (ui.hd) { ui.hd.stop = true; return; } const run = ui.hd = { stop: false }, say = t => { const x = $('#hdsay'); if (x) x.textContent = t; }, label = t => { const x = $('[data-do=better]'); if (x) x.textContent = t; };
+      const ps = [...new Set([...db.recipes.flatMap(photosOf), ...(db.foods || []).map(f => f.photo_path)].filter(Boolean))]; setTimeout(() => { const x = $('[data-do=better]'); if (x) x.disabled = false; label('Stop'); }, 0); say('Looking which photos need it…');
+      S.betterPhotos(ps, (done, all, bad) => say(all ? `${done} of ${all} photos done${bad ? ', ' + bad + ' did not work' : ''}. Keep the app open.` : 'All photos are already improved.'), () => run.stop)
+        .then(async ({ done, bad }) => { ui.hd = null; label('Improve all photos'); if (done) { Object.assign(db.photos, await S.photoUrls(ps)); say(`${done - bad} photos are better now.${bad ? ' ' + bad + ' did not work; try again later.' : ''}`); toast('Photos improved'); } }).catch(e => { ui.hd = null; label('Improve all photos'); say('Stopped. Try again when you have a connection.'); fail(e); });
+    },
     backup, signout: async () => { await S.signOut(); location.reload(); }
   };
   // Keeps the screen on while cooking, where the phone allows it.
