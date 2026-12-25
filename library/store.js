@@ -117,15 +117,15 @@ window.BookSearch = (function () {
   const OFF = 'The book catalogue could not be reached. Try again later.';
   const tidy = v => { const d = new DOMParser().parseFromString(String((v && v.value) || v || '').replace(/<br\s*\/?>|<\/p>/gi, '\n'), 'text/html'); return d.body.textContent.replace(/\r/g, '').replace(/\[([^\]]+)\]\([^)]*\)|\[([^\]]+)\]\[\d+\]/g, '$1$2').replace(/\n\s*\[\d+\]:.*$/gm, '').split(/\n-{4,}|\n\(\[source/i)[0].replace(/\*\*|__/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 3900); };
   const google = v => { const i = v.volumeInfo || {}; return { title: [i.title, i.subtitle].filter(Boolean).join(': '), authors: (i.authors || []).join(', '), publisher: i.publisher || '', year: (/^\d{4}/.exec(i.publishedDate || '') || [''])[0], pages: i.pageCount || 0, language: lang(i.language), genre: genre(i.categories), cover: ((i.imageLinks || {}).thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', ''), summary: tidy(i.description), summaryFrom: i.description ? 'Google Books' : '' }; };
-  const open = d => ({ work: d.key, title: [d.title, d.subtitle].filter(Boolean).join(': '), authors: (d.author_name || []).slice(0, 4).join(', '), publisher: '', year: '', pages: d.number_of_pages_median || 0, language: (d.language || []).length === 1 ? lang(d.language[0]) : '', genre: genre(d.subject), cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '' });
-  const F = 'key,title,subtitle,author_name,number_of_pages_median,language,subject,cover_i';
+  const open = d => ({ work: d.key, first: d.first_publish_year || 0, title: [d.title, d.subtitle].filter(Boolean).join(': '), authors: (d.author_name || []).slice(0, 4).join(', '), publisher: '', year: '', pages: d.number_of_pages_median || 0, language: (d.language || []).length === 1 ? lang(d.language[0]) : '', genre: genre(d.subject), cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '' });
+  const F = 'key,title,subtitle,author_name,number_of_pages_median,language,subject,cover_i,first_publish_year';
   function same(a, title, authors) {
     const t = plain(title), u = plain(a.title), main = plain(title.split(':')[0]), un = plain(a.title.split(':')[0]);
     if (!u || !(u === t || un === main || (main.length > 11 && u.startsWith(main + ' ')) || (un.length > 11 && t.startsWith(un + ' ')))) return false;
     const w = plain(authors).split(' ').filter(x => x.length > 2), y = plain(a.authors).split(' ');
     return w.length ? w.some(x => y.includes(x)) : u === t;
   }
-  async function full(b) { if (!b) return null; const { work, ...x } = b; if (work) { const w = await get('https://openlibrary.org' + work + '.json'); x.summary = tidy(w && w.description); x.summaryFrom = x.summary ? 'Open Library' : ''; } return x; }
+  async function full(b) { if (!b) return null; const { work, first, ...x } = b; if (work) { const w = await get('https://openlibrary.org' + work + '.json'); x.summary = tidy(w && w.description); x.summaryFrom = x.summary ? 'Open Library' : ''; } return x; }
   return {
     async isbn(n) {
       const o = await get(`https://openlibrary.org/search.json?limit=1&fields=${F}&isbn=${n}`), d = o && (o.docs || [])[0];
@@ -148,15 +148,17 @@ window.BookSearch = (function () {
     async details(b, web) {
       const out = { sure: true }, put = x => { for (const k of ['publisher', 'year', 'pages', 'isbn', 'language', 'cover', 'summary', 'summaryFrom', 'series']) if (x[k] && !out[k]) out[k] = x[k]; }, has = k => b[k] || out[k];
       const year = v => (/\b(1[5-9]|20)\d\d\b/.exec(v || '') || [''])[0], edition = e => ({ publisher: [...(e.publishers || [])].sort((x, y) => y.length - x.length)[0] || '', year: year(e.publish_date), pages: e.number_of_pages || 0, isbn: (e.isbn_13 || [])[0] || (e.isbn_10 || [])[0] || '', language: lang(((e.languages || [])[0] || { key: '' }).key.slice(-3)), cover: (e.covers || [])[0] > 0 ? `https://covers.openlibrary.org/b/id/${e.covers[0]}-L.jpg` : '', summary: tidy(e.description), summaryFrom: e.description ? 'Open Library' : '' });
-      let work = '', seen = false;
+      let work = '', seen = false, first = 0;
+      const search = async () => { const main = b.title.split(':')[0], who = (b.authors || '').split(',')[0].replace(/\(.*?\)/g, '').trim(), o = await get(`https://openlibrary.org/search.json?limit=10&fields=${F}&title=${encodeURIComponent(main)}${who ? '&author=' + encodeURIComponent(who.split(' ').pop()) : ''}`), hits = ((o && o.docs) || []).map(open).filter(x => same(x, b.title, b.authors)); return { o, main, hits }; };
+      const oldest = hits => Math.min(...hits.map(x => x.first).filter(y => y >= 1930 && y <= new Date().getFullYear())); // the year a book first came out; classics and Bibles have no useful one
       if (b.isbn) { const e = await get(`https://openlibrary.org/isbn/${b.isbn}.json`); if (e) seen = true; if (e && e.title) { put({ ...edition(e), isbn: '' }); work = ((e.works || [])[0] || {}).key || ''; } }
       if (!work) {
-        const main = b.title.split(':')[0], who = (b.authors || '').split(',')[0].replace(/\(.*?\)/g, '').trim();
-        const o = await get(`https://openlibrary.org/search.json?limit=10&fields=${F}&title=${encodeURIComponent(main)}${who ? '&author=' + encodeURIComponent(who.split(' ').pop()) : ''}`); if (o) seen = true;
-        const hits = ((o && o.docs) || []).map(open).filter(x => same(x, b.title, b.authors)), hit = hits.find(x => plain(x.title.split(':')[0]) === plain(main) && x.cover) || hits.find(x => x.cover) || hits[0];
+        const { o, main, hits } = await search(); if (o) seen = true; first = oldest(hits);
+        const hit = hits.find(x => plain(x.title.split(':')[0]) === plain(main) && x.cover) || hits.find(x => x.cover) || hits[0];
         if (hit) { work = hit.work; if (!b.isbn) {
           const E = await get('https://openlibrary.org' + work + '/editions.json?limit=200'), pub = plain(b.publisher).split(' ')[0], fits = ((E && E.entries) || []).map(edition).filter(e => (!pub || plain(e.publisher).includes(pub)) && (!b.language || !e.language || e.language === b.language) && (!b.year || !e.year || e.year === b.year));
           const codes = new Set(fits.map(e => e.isbn).filter(Boolean)); if (pub && codes.size === 1) for (const e of fits) put({ ...e, cover: '' });
+          const years = new Set(fits.map(e => e.year).filter(Boolean)); if (pub && years.size === 1) put({ year: [...years][0] }); // every edition of this publisher is from the same year
         } put({ cover: hit.cover }); }
       }
       if (work) { const w = await get('https://openlibrary.org' + work + '.json'); if (w && w.description) put({ summary: tidy(w.description), summaryFrom: 'Open Library' }); }
@@ -167,6 +169,7 @@ window.BookSearch = (function () {
         const known = b.isbn || out.isbn, v = (r.volumes || []).map(google).find(x => same(x, b.title, b.authors)); if (v) put(known ? v : { summary: v.summary, summaryFrom: v.summaryFrom, cover: v.cover });
         if (r.details && lacks().length) { const d = r.details; if (!known) out.sure = false; put({ publisher: String(d.publisher || '').slice(0, 200), year: year(String(d.year || '')), pages: Math.max(0, Math.min(9999, parseInt(d.pages) || 0)), isbn: String(d.isbn || '').replace(/[^0-9X]/g, ''), language: String(d.language || '').slice(0, 40), series: String(d.series || '').slice(0, 200) }); }
       }
+      if (!has('year') && b.authors) { if (!first) first = oldest((await search()).hits); if (Number.isFinite(first)) { out.year = String(first); out.first = true; } }
       if (!seen) throw new Error(OFF);
       return out;
     },

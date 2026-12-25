@@ -157,7 +157,7 @@ function drawHome() {
 /* ---- one book ---- */
 function drawBook(id) {
   const b = byId(id); if (!b) { app.innerHTML = bar('Book') + '<main class="page"><p>This book is no longer in the library.</p></main>'; return; }
-  const g = isGame(b), facts = [['Players', b.minP ? range(b).replace(/ players?/, '') : ''], ['Time', b.mins ? `About ${b.mins} minutes` : ''], ['Age', b.age ? `${b.age} and up` : ''], ['Played', b.played?.length ? `${b.played.length} ${b.played.length === 1 ? 'time' : 'times'}, last on ${day(b.played[b.played.length - 1])}` : ''], ['Shelf', b.want ? '' : shelfName(b.shelf) || 'No shelf yet'], ['Belongs to', nameOf(b.owner)], ['Genre', b.genre], ['Language', b.language], ['Published', [b.publisher, b.year].filter(Boolean).join(', ')], ['Pages', b.pages || ''], ['ISBN', b.isbn]].filter(x => x[1]);
+  const g = isGame(b), facts = [['Players', b.minP ? range(b).replace(/ players?/, '') : ''], ['Time', b.mins ? `About ${b.mins} minutes` : ''], ['Age', b.age ? `${b.age} and up` : ''], ['Played', b.played?.length ? `${b.played.length} ${b.played.length === 1 ? 'time' : 'times'}, last on ${day(b.played[b.played.length - 1])}` : ''], ['Shelf', b.want ? '' : shelfName(b.shelf) || 'No shelf yet'], ['Belongs to', nameOf(b.owner)], ['Genre', b.genre], ['Language', b.language], ...(isFirst(b) ? [['Publisher', b.publisher], ['First published', b.year]] : [['Published', [b.publisher, b.year].filter(Boolean).join(', ')]]), ['Pages', b.pages || ''], ['ISBN', b.isbn]].filter(x => x[1]);
   app.innerHTML = bar(b.want ? 'Wish list' : isGame(b) ? 'Game' : 'Book', `<button class="link" data-a="edit" style="padding:0 10px">Edit</button>`) + `<main class="page">
   <div class="book"><div class="cover${g ? ' lid' : ''}${pic(b) ? ' real' : ''}" style="${cloth(b)}" aria-hidden="true"><b>${h(b.title)}</b><i>${h(b.authors)}</i>${pic(b)}</div></div><div class="named"><div><h1>${h(b.title)}</h1><p style="margin-top:10px">${h(b.authors)}</p>${b.series ? `<p class="soft">${h(b.series)}${b.seriesNo ? ', book ' + h(b.seriesNo) : ''}</p>` : ''}</div></div>
   ${b.want ? `<button class="btn" data-a="got">We have it now</button>` : b.loan ? `<div class="panel"><p><b>Lent to ${h(b.loan.to)}</b><br><span class="${b.loan.due && b.loan.due < today() ? 'warn' : 'soft'}">Since ${day(b.loan.since)}${b.loan.due ? ', due back ' + day(b.loan.due) : ''}</span></p><button class="btn" data-a="returned">It is back home</button></div>`
@@ -204,6 +204,7 @@ async function fromBack(b, x) {
   const w = writers({...b, ...add})[0], a = home.authors?.[w], about = long(x.aboutAuthor); if (w && better(about, from, a?.about, a?.from)) { await S.author(w, {about, from}); got.push('about the author'); }
   return got;
 }
+const FIRST = 'The year is when the book first came out; your copy may be newer.', isFirst = b => String(b.notes || '').includes(FIRST);
 const NOTE = 'Edition details looked up online; they may differ from your copy.';
 // Looks up what is still missing for one book, and swaps short summaries for a full text when there is one.
 const mixed = b => !S.noReviews && b.summaryFrom === 'the back cover' && !b.reviews && /["“”„«]/.test(b.summary);
@@ -218,7 +219,8 @@ async function enrich(b) {
   for (const [f, n] of [['publisher', 'publisher'], ['year', 'year'], ['pages', 'pages'], ['isbn', 'ISBN'], ['language', 'language'], ['series', 'series'], ['cover', 'cover']]) if (!b[f] && y[f]) { add[f] = y[f]; got.push(n); }
   if (better(y.summary, y.summaryFrom, b.summary, b.summaryFrom)) { add.summary = y.summary; add.summaryFrom = y.summaryFrom; got.push('summary'); }
   if (parted) got.push('reviews');
-  if (!x.sure && ['year', 'pages', 'isbn'].some(f => add[f]) && !String(b.notes).includes(NOTE)) add.notes = [b.notes, NOTE].filter(Boolean).join('\n');
+  if (x.first && add.year) add.notes = [b.notes, FIRST].filter(Boolean).join('\n');
+  if (!x.sure && ['pages', 'isbn', ...(x.first ? [] : ['year'])].some(f => add[f]) && !String(b.notes).includes(NOTE)) add.notes = [add.notes || b.notes, NOTE].filter(Boolean).join('\n');
   if (Object.keys(add).length) await S.change(b.id, add);
   got.why = x.why; return got;
 }
@@ -397,10 +399,21 @@ function drawSettings() {
   <section><h2 style="margin-bottom:10px">Backup</h2><button class="btn second" data-a="csv">Save the library as a spreadsheet file</button></section>
   <section><p class="soft">Signed in as ${h(nameOf(S.me))}. This is the same sign-in as Our Recipes.</p><button class="btn plain" data-a="signout">Sign out</button></section></main>`;
 }
+// Books without a year get one by themselves, once per device: a quick look in the catalogue, without Google AI.
+let yearsRan = false;
+async function fillYears() {
+  if (yearsRan || S.older) return; yearsRan = true; const KEY = 'library-years-1'; let seen = []; try { seen = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { /* no storage */ }
+  let n = 0; for (const id of books.filter(b => !isGame(b) && !b.year && !seen.includes(b.id)).map(b => b.id)) {
+    if (hunt) return; let b = byId(id); if (!b) continue; let x; try { x = await Find.details({...b, isbn: isbnOk(b.isbn)}); } catch { break; }
+    b = byId(id); if (b && !b.year && /^\d{4}$/.test(x.year || '')) { const add = {year: x.year}; if (x.first) add.notes = [b.notes, FIRST].filter(Boolean).join('\n'); try { await S.change(id, add); } catch { break; } Object.assign(b, add); n++; }
+    seen.push(id); try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* no storage */ } await new Promise(r => setTimeout(r, 900));
+  }
+  if (n) { await refresh(); if (!stack.length) changed(); toast(`Added the year to ${n} ${n === 1 ? 'book' : 'books'}.`); }
+}
 let hunt = null;
 const lacks = b => !isGame(b) && (!b.cover || !b.publisher || !b.year || !b.pages || !b.isbn || rank(b.summary, b.summaryFrom) < 2 || mixed(b) || writers(b).some(w => rank(home.authors?.[w]?.about, home.authors?.[w]?.from) < 2));
-let tried = new Set(); try { tried = new Set(JSON.parse(localStorage.getItem('library-tried-3') || '[]')); } catch { /* no storage */ }
-const didTry = id => { tried.add(id); try { localStorage.setItem('library-tried-3', JSON.stringify([...tried])); } catch { /* no storage */ } };
+let tried = new Set(); try { tried = new Set(JSON.parse(localStorage.getItem('library-tried-4') || '[]')); } catch { /* no storage */ }
+const didTry = id => { tried.add(id); try { localStorage.setItem('library-tried-4', JSON.stringify([...tried])); } catch { /* no storage */ } };
 const gaps = () => books.filter(b => lacks(b) && !tried.has(b.id));
 // New books are looked up quietly, one after the other.
 const queue = []; let running = false;
@@ -530,6 +543,7 @@ async function refresh() {
   const n = ++turn; let d; try { d = await S.load(); } catch (e) { if (!ready) throw e; return; }
   if (n !== turn) return;                                     // a newer answer is on its way
   books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors}; ready = true; changed();
+  if (!yearsRan) setTimeout(() => fillYears().catch(e => console.warn(e)), 3000);
   if (!sharp) { sharp = true; S.sharpen().then(ok => { if (ok) changed(); }).catch(e => console.warn(e)); }
 }
 let sharp = false;
