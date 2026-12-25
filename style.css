@@ -361,3 +361,4 @@ dialog.seek{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;pad
 form.quick{width:100%}.match input[type=checkbox]{appearance:auto;min-height:0;height:26px;width:26px;padding:0;accent-color:var(--act)}.match select{width:100%;min-height:50px;padding:0 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
 .mini.had{border-color:var(--act);color:var(--act);text-align:left;max-width:100%}.buy .get .had{flex:0 1 auto}#buyrest .btn{margin-bottom:8px}
 .aisles{list-style:none;padding:0;margin:0 0 16px;border-top:1px solid var(--ink)}.aisles a{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:52px;padding:8px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}.aisles b{color:var(--act)}.aisles small{display:block}.aisles a>span:last-child{white-space:nowrap}
+.aisles a>span:first-child{flex:1;min-width:0}.aisles a>span:last-child{flex:none;width:auto}
