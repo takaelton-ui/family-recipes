@@ -29,13 +29,19 @@
       buy = window.Groceries.build({ plan: [...plan, ...meals.filter(m => m.recipe_id && m.day >= today() && m.day <= last)], recipes, stock, rows, stockFor: k => home.get(k), keyOf: key, P, T }).items.filter(x => !x.done);
     } catch (e) { console.error(e); }
     const order = ['dinner', 'lunch', 'breakfast'], meal = meals.filter(m => m.day === today()).sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot)), dish = meal[0] && recipes.find(r => r.id === meal[0].recipe_id);
-    let photo = ''; if (dish?.photo_path) photo = (await sb.storage.from('photos').createSignedUrls([dish.photo_path], 86400)).data?.[0]?.signedUrl || '';
-    return { recipes, stock, buy, meal, dish, photo, low: stock.filter(s => s.status === 'low').length };
+    // The cover: tonight's dish when it has a photo, otherwise another good one every day.
+    const n = Math.floor(Date.now() / 864e5), mix = r => { let x = n; for (const c of String(r.id)) x = Math.imul(x ^ c.charCodeAt(0), 16777619) >>> 0; return x; };
+    const some = [...(dish?.photo_path ? [dish] : []), ...recipes.filter(r => r.photo_path && r !== dish && r.category !== 'Ideas').sort((a, b) => (b.category === 'Main') - (a.category === 'Main') || mix(a) - mix(b)).slice(0, 14)];
+    let url = {}, raw = {}; try { ({ out: url, raw } = await window.Photos.links(sb, some.map(r => r.photo_path))); } catch (e) { console.error(e); }
+    return { recipes, stock, buy, meal, dish, photo: dish?.photo_path ? url[dish.photo_path] || '' : '', front: some.filter(r => url[r.photo_path]).map(r => ({ id: r.id, title: r.title, minutes: r.minutes, url: url[r.photo_path], raw: raw[r.photo_path] || url[r.photo_path] })), low: stock.filter(s => s.status === 'low').length };
   }
   async function library() {
-    const [items, shelves] = await Promise.all([all('library_items', 'id,kind,title,authors,series,shelf_id,wish,loan,min_players,max_players,minutes,removed_at', ['id']), all('library_shelves', 'id,name,removed_at', ['sort', 'id'])]);
+    const [items, shelves] = await Promise.all([all('library_items', 'id,kind,title,authors,series,shelf_id,wish,loan,min_players,max_players,minutes,cover_url,removed_at', ['id']), all('library_shelves', 'id,name,removed_at', ['sort', 'id'])]);
     const n = await sb.from('game_nights').select('*').eq('day', today()); // error: the database update has not run yet
-    return { items: items.filter(x => !x.removed_at), shelves: shelves.filter(x => !x.removed_at), night: n.error ? null : n.data };
+    const n0 = Math.floor(Date.now() / 864e5), mine = items.filter(x => !x.removed_at && !x.wish && x.kind !== 'game' && x.cover_url).sort((a, b) => String(b.cover_url).startsWith('photo:') - String(a.cover_url).startsWith('photo:')), own = mine.filter(x => x.cover_url.startsWith('photo:')), from = own.length > 2 ? own : mine, three = from.length > 2 ? [0, 1, 2].map(i => from[(n0 * 3 + i) % from.length]) : from;
+    let url = {}; try { url = (await window.Photos.links(sb, three.filter(x => x.cover_url.startsWith('photo:')).map(x => x.cover_url.slice(6)))).out; } catch (e) { console.error(e); }
+    const covers = [...new Set(three)].map(x => x.cover_url.startsWith('photo:') ? url[x.cover_url.slice(6)] : /^https:\/\/(books\.google\.com|covers\.openlibrary\.org)\//.test(x.cover_url) ? x.cover_url : '').filter(Boolean);
+    return { covers, items: items.filter(x => !x.removed_at), shelves: shelves.filter(x => !x.removed_at), night: n.error ? null : n.data };
   }
   async function load() {
     const n = ++turn, m = await sb.rpc('my_apps'); if (m.error) throw new Error(m.error.message);
@@ -44,7 +50,7 @@
     const runs = mine.admin ? sb.from('backup_runs').select('*').order('finished_at', { ascending: false }).limit(1) : { error: true };
     const [r, l, p, b] = await Promise.all([part('recipes', recipes), part('library', library), who, runs]);
     if (n !== turn) return; // a newer answer is on its way
-    saved = b.error ? null : b.data[0] || {}; menu = mine; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
+    saved = b.error ? null : b.data[0] || {}; menu = { ...mine, apps: mine.apps.filter(a => a.id !== 'home') }; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
     window.Offline.say(''); if (!bad.length) window.Offline.set('home', { me0: uid, saved, menu, R, L, me });
   }
 
@@ -53,22 +59,57 @@
   const SLOT = { breakfast: 'Breakfast today', lunch: 'Lunch today', dinner: 'Dinner tonight' }, time = m => m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min';
   const play = g => [g.min_players ? (g.min_players === g.max_players || !g.max_players ? g.min_players : g.min_players + '–' + g.max_players) + ' players' : '', g.minutes ? g.minutes + ' min' : ''].filter(Boolean).join(', ');
   function now() {
-    let out = '';
+    let out = '', rows = '';
     if (R) {
       const m = R.meal[0], more = R.meal.slice(1).map(x => ({ x, r: R.recipes.find(r => r.id === x.recipe_id) }));
-      out += m ? `<a class="dish" href="${h(R.dish ? RECIPES + 'recipe.' + R.dish.id : RECIPES + 'week')}">${R.photo ? `<img src="${h(R.photo)}" alt="">` : ''}<span><span class="soft">${SLOT[m.slot] || 'Today'}</span><b>${h(R.dish ? R.dish.title : m.title)}</b>${R.dish?.minutes ? `<span class="soft">${time(R.dish.minutes)}</span>` : ''}</span></a>` : '';
-      out += '<div>' + (m ? '' : row(RECIPES + 'week', 'dish', 'Nothing planned for tonight', 'Plan a meal'));
-      out += more.map(({ x, r }) => row(r ? RECIPES + 'recipe.' + r.id : RECIPES + 'week', 'dish', r ? r.title : x.title, SLOT[x.slot])).join('');
-      if (R.buy) out += R.buy.length ? row(RECIPES + 'groceries', 'cart', `${R.buy.length} ${R.buy.length === 1 ? 'thing' : 'things'} to buy`, R.buy.slice(0, 3).map(x => x.en).join(', ') + (R.buy.length > 3 ? '…' : '')) : row(RECIPES + 'groceries', 'cart', 'Nothing to buy');
-    } else out += '<div>';
+      if (m) out += `<a class="dish" href="${h(R.dish ? RECIPES + 'recipe.' + R.dish.id : RECIPES + 'week')}"><span><span class="soft">${SLOT[m.slot] || 'Today'}</span><b lang="en">${h(R.dish ? R.dish.title : m.title)}</b>${R.dish?.minutes ? `<span class="soft">${time(R.dish.minutes)}</span>` : ''}</span>${R.photo ? `<span class="ph"><img class="rev" src="${h(R.photo)}" alt=""></span>` : ''}</a>`;
+      else rows += row(RECIPES + 'week', 'dish', 'Nothing planned for tonight', 'Plan a meal');
+      rows += more.map(({ x, r }) => row(r ? RECIPES + 'recipe.' + r.id : RECIPES + 'week', 'dish', r ? r.title : x.title, SLOT[x.slot])).join('');
+      if (R.buy) rows += R.buy.length ? row(RECIPES + 'groceries', 'cart', `${R.buy.length} ${R.buy.length === 1 ? 'thing' : 'things'} to buy`, R.buy.slice(0, 3).map(x => x.en).join(', ') + (R.buy.length > 3 ? '…' : '')) : row(RECIPES + 'groceries', 'cart', 'Nothing to buy');
+    }
     if (L) {
       const soon = new Date(); soon.setDate(soon.getDate() + 7); const due = L.items.filter(x => x.loan?.due && x.loan.due <= iso(soon)).sort((a, b) => a.loan.due < b.loan.due ? -1 : 1);
-      out += due.slice(0, 4).map(x => row(LIB + 'item=' + x.id, x.kind === 'game' ? 'game' : 'book', x.title, `Lent to ${x.loan.to}, ${x.loan.due < today() ? 'was due ' : x.loan.due === today() ? 'due today' : 'due '}${x.loan.due === today() ? '' : day(x.loan.due)}`, x.loan.due < today())).join('');
+      rows += due.slice(0, 4).map(x => row(LIB + 'item=' + x.id, x.kind === 'game' ? 'game' : 'book', x.title, `Lent to ${x.loan.to}, ${x.loan.due < today() ? 'was due ' : x.loan.due === today() ? 'due today' : 'due '}${x.loan.due === today() ? '' : day(x.loan.due)}`, x.loan.due < today())).join('');
       const games = L.items.filter(x => x.kind === 'game' && !x.wish).sort((a, b) => a.title.localeCompare(b.title)), g = L.night && games.find(x => x.id === L.night[0]?.item_id);
-      if (games.length && L.night) out += `<div class="row pick">${ICO.game}<span><b>${g ? h(g.title) : 'Choose a game for tonight'}</b>${g ? `<span class="soft">${h(['Game tonight', play(g)].filter(Boolean).join(', '))}</span>` : ''}</span>${ICO.go}<select id="night" aria-label="Game for tonight"><option value="">No game</option>${games.map(x => `<option value="${h(x.id)}"${x === g ? ' selected' : ''}>${h(x.title)}${play(x) ? ' (' + h(play(x)) + ')' : ''}</option>`).join('')}</select></div>`;
+      if (games.length && L.night) rows += `<div class="row pick">${ICO.game}<span><b>${g ? h(g.title) : 'Choose a game for tonight'}</b>${g ? `<span class="soft">${h(['Game tonight', play(g)].filter(Boolean).join(', '))}</span>` : ''}</span>${ICO.go}<select id="night" aria-label="Game for tonight"><option value="">No game</option>${games.map(x => `<option value="${h(x.id)}"${x === g ? ' selected' : ''}>${h(x.title)}${play(x) ? ' (' + h(play(x)) + ')' : ''}</option>`).join('')}</select></div>`;
     }
-    return out + '</div>';
+    return out + (rows ? `<div class="rows">${rows}</div>` : '');
   }
+
+  // ---------- the covers ----------
+  const LOOK = '/family-recipes/look/';
+  function covers() {
+    const t = new Date().getHours(), hi = t < 5 ? 'Good night' : t < 12 ? 'Good morning' : t < 18 ? 'Good afternoon' : 'Good evening', out = [], app = id => menu.apps.find(a => a.id === id && good(a.url));
+    const say = (b, s, small) => `<div${small ? ' style="--ls:26px"' : ''}><b>${h(b)}</b>${s ? `<span>${h(s)}</span>` : ''}</div>`, go = (href, label) => `<a class="white tap" href="${h(href)}">${label}${ARROW}</a>`;
+    const m = R?.meal[0], what = m ? R.dish?.title || m.title : '', buy = R?.buy?.length;
+    out.push({ name: 'Home', fs: 'min(38vw,250px)', ink: '#7a1230', pic: `<img src="${LOOK}door.jpg?v=bac5ce" alt="">`, pos: '50% 100%', tone: '#cbb8ab', shade: 'linear-gradient(180deg,#3c081600 40%,#3c08168c 58%,#3c0816d9 76%,#28050ef2 100%)',
+      said: say(hi + (me ? ', ' + me.name : ''), day(today())) + (R ? say(what ? what + (m.slot === 'dinner' ? ' tonight' : ' today') : 'What shall we eat tonight?', buy ? buy + (buy === 1 ? ' thing' : ' things') + ' still to buy' : '', true) + go(m && R.dish ? RECIPES + 'recipe.' + R.dish.id : RECIPES + 'week', what ? 'See the recipe' : 'Plan a meal') : '') });
+    if (R && app('recipes')) { const f = R.front?.[chosen] || R.front?.[0]; out.push({ name: 'Recipes', fs: 'min(27vw,200px)', pic: f ? '<img alt="" data-front>' : '', tone: '#14342b', shade: 'linear-gradient(180deg,#0a0604b8 0%,#0a060433 34%,#0a060400 52%,#0a0604db 80%,#0a0604 100%)', said: `<div id="dish">${dishLine(f)}</div>` + go(app('recipes').url, 'Open Our Recipes') }); }
+    if (L && app('library')) { const n = L.items.filter(x => x.kind !== 'game' && !x.wish).length, g = L.items.filter(x => x.kind === 'game' && !x.wish).length; out.push({ name: 'Library', fs: 'min(29.500vw,215px)', pic: `<div class="scene"><img src="${LOOK}table.jpg?v=bac5ce" alt="" style="width:100%;height:100%;object-fit:cover"><div class="books">${(L.covers || []).map(u => `<img src="${h(u)}" alt="">`).join('')}</div></div>`, tone: '#3b1c12', shade: 'linear-gradient(180deg,#3b1c12c9 0%,#3b1c1266 26%,#28120a00 44%,#28120a00 56%,#210e08eb 80%,#210e08 100%)', said: say(n ? `${n} ${n === 1 ? 'book' : 'books'} at home` : 'Fill the first shelf', g ? `And ${g} ${g === 1 ? 'game' : 'games'} for a long evening` : '') + go(app('library').url, 'Open Our Library') }); }
+    if (app('labels')) out.push({ name: 'Labels', fs: 'min(32.500vw,230px)', pic: `<img src="${LOOK}jars.jpg?v=bac5ce" alt="">`, tone: '#2a2f1c', shade: 'linear-gradient(180deg,#2a2f1cc9 0%,#2a2f1c66 26%,#1e180c00 42%,#1e180c00 58%,#181108eb 80%,#181108 100%)', said: say('Every jar, dressed', 'Print a whole set in one go') + go(app('labels').url, 'Open Our Labels') });
+    return out;
+  }
+  const ARROW = I('M4 12h16M14 6l6 6-6 6'), dishLine = f => `<b>${h(f ? f.title : 'What shall we cook?')}</b>${f?.minutes ? `<span>${time(f.minutes)}</span>` : ''}`;
+  // A small photo does not fill a screen well, whatever was done to it, so the size of the original decides.
+  let chosen = 0;
+  function front(img, i) {
+    const f = R?.front || []; if (!f.length) return; const use = k => { chosen = k; img.onerror = () => { img.onerror = null; img.src = f[k].raw; }; img.src = f[k].url; if ($('#dish')) $('#dish').innerHTML = dishLine(f[k]); };
+    if (i >= f.length) return use(0); const p = new Image(), next = () => img.isConnected && front(img, i + 1);
+    p.onerror = next; p.onload = () => { if (!img.isConnected) return; if (Math.min(p.naturalWidth, p.naturalHeight) < 590) next(); else use(i); }; p.src = f[i].raw;
+  }
+  let at = 0, held = false, clock = 0;
+  function reel() {
+    const box = $('.reel'), cs = [...box.children], dots = [...document.querySelectorAll('.dots button')], still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const show = i => { at = i; cs.forEach((c, k) => c.classList.toggle('on', k === i)); dots.forEach((d, k) => k === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')); $('.head').classList.toggle('dark', i === 0); };
+    const go = i => box.scrollTo({ left: i * box.clientWidth, behavior: still ? 'auto' : 'smooth' });
+    const img = $('[data-front]'); if (img) front(img, chosen < (R?.front || []).length ? chosen : 0);
+    at = Math.min(at, cs.length - 1); if (at) box.scrollLeft = at * box.clientWidth; show(at);
+    box.addEventListener('scroll', () => { const i = Math.round(box.scrollLeft / Math.max(1, box.clientWidth)); if (i !== at && cs[i]) show(i); }, { passive: true });
+    for (const n of ['pointerdown', 'touchstart', 'wheel', 'focusin']) box.addEventListener(n, () => { held = true; }, { passive: true });
+    dots.forEach((d, i) => d.onclick = () => { held = true; go(i); });
+    clearInterval(clock); if (!still) clock = setInterval(() => { if (!held && !document.hidden && scrollY < 200 && !$('#seek') && !document.querySelector('family-apps') && cs.length > 1) go((at + 1) % cs.length); }, 7000);
+  }
+  addEventListener('resize', () => { const b = $('.reel'); if (b) b.scrollLeft = at * b.clientWidth; });
 
   // ---------- one search ----------
   function hits() {
@@ -89,10 +130,17 @@
     return out;
   }
   function list() {
-    const xs = hits(), el = $('#body'); if (!el) return;
-    if (!xs) { el.innerHTML = body(); return; }
-    el.innerHTML = xs.length ? xs.map(([label, rows, draw], i) => { const n = opened.has(label) ? 200 : cap; return `<section><h2>${label} <span class="soft">${rows.length}</span></h2><div>${rows.slice(0, n).map(draw).join('')}</div>${rows.length > n ? `<button class="soft" data-more="${label}" style="min-height:44px;justify-self:start;text-decoration:underline">Show ${n === 200 ? 'the first 200 only, type more to narrow' : 'all ' + rows.length}</button>` : ''}</section>`; }).join('') : `<p role="status">Nothing found for “${h(q)}”. Try one word, in English or Dutch.</p>`;
+    const xs = hits(), el = $('#hits'); if (!el) return;
+    if (!xs) { el.innerHTML = `<p class="soft">${R && L ? 'Search recipes, ingredients at home, books and games.' : R ? 'Search recipes and the ingredients at home.' : 'Search books and games.'}</p>`; return; }
+    el.innerHTML = xs.length ? xs.map(([label, rows, draw]) => { const n = opened.has(label) ? 200 : cap; return `<section><h2>${label} <span class="soft">${rows.length}</span></h2><div>${rows.slice(0, n).map(draw).join('')}</div>${rows.length > n ? `<button class="soft" data-more="${label}" style="min-height:48px;text-decoration:underline;text-underline-offset:4px">Show ${n === 200 ? 'the first 200 only, type more to narrow' : 'all ' + rows.length}</button>` : ''}</section>`; }).join('') : `<p role="status">Nothing found for “${h(q)}”. Try one word, in English or Dutch.</p>`;
   }
+  const keepQ = v => { q = v; try { sessionStorage.setItem('family-q', q); } catch { /* no storage */ } };
+  function seek() {
+    if ($('#seek')) return; const el = document.createElement('div'); el.id = 'seek'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Search everything');
+    el.innerHTML = `<div><div class="find"><button data-close aria-label="Back">${I('M20 12H4.500M11 5.500 4.500 12l6.500 6.500')}</button><input id="q" type="search" enterkeyhint="search" placeholder="${R && L ? 'Recipe, book, game…' : R ? 'Recipe or ingredient…' : 'Book or game…'}" aria-label="Search everything" autocomplete="off" value="${h(q)}"></div><div id="hits"></div></div>`;
+    app.append(el); document.documentElement.style.overflow = 'hidden'; list(); if (!q) $('#q').focus({ preventScroll: true });
+  }
+  function shut() { const el = $('#seek'); if (!el) return; el.remove(); document.documentElement.style.overflow = ''; keepQ(''); opened.clear(); $('#find')?.focus({ preventScroll: true }); }
   const opened = new Set();
 
   // ---------- the page ----------
@@ -103,23 +151,29 @@
     const at = new Date(saved.finished_at), days = Math.floor((Date.now() - at) / 864e5), when = iso(at) === today() ? 'today at ' + at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     return days >= 3 ? [`No backup since ${when}. Look at the family-backup repository in GitHub, under Actions.`, true] : saved.note ? [`Backup made ${when}, but please look: ${saved.note}.`, true] : [`Last backup ${when}`, false];
   }
-  const body = () => `${backup()[1] ? `<p class="warn">${h(backup()[0])}</p>` : ''}${failed.length ? `<p class="warn" role="alert">${failed.join(' and ')} could not be loaded. Check your connection.</p>` : ''}${R || L ? `<section><h2>Today</h2>${now()}</section>` : ''}
-    <section><h2>Our apps</h2>${menu.apps.length ? `<div class="apps">${menu.apps.filter(a => good(a.url)).map(a => `<a href="${h(a.url)}" style="--c:${hex(a.color, '#171112')};--k:${hex(a.ink, '#ffffff')}"${/^https/.test(a.url) ? ' target="_blank" rel="noopener"' : ''}><b>${h(String(a.name).replace('Home label printer', 'Our Labels'))}</b><span>${h(a.about)}</span></a>`).join('')}</div>` : '<p>No apps have been chosen for you yet.</p>'}</section>
-    <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}`;
+  const NAMES = { recipes: 'Recipes', library: 'Library', labels: 'Labels', ledger: 'Ledger' }, title = a => String(a.name).replace('Home label printer', 'Our Labels').replace(/^Business cost.*ledger$/i, 'BTW ledger');
+  const gem = a => NAMES[a.id] ? `<img class="gem" src="${LOOK}gold-${a.id}.png?v=bac5ce" alt="">` : `<span class="gem no" aria-hidden="true">${h([...title(a)][0] || '?')}</span>`, out = a => /^https/.test(a.url) ? ' target="_blank" rel="noopener"' : '';
   function draw() {
-    const t = new Date().getHours(), hi = t < 5 ? 'Good night' : t < 12 ? 'Good morning' : t < 18 ? 'Good afternoon' : 'Good evening';
-    app.innerHTML = `<header style="display:grid;gap:6px"><p class="soft">${day(today())}</p><h1>${hi}${me ? ', ' + h(me.name) : ''}</h1></header>${R || L ? `<label class="find">${ICO.find}<input id="q" type="search" placeholder="${R && L ? 'Search recipes, books, games' : R ? 'Recipes and ingredients' : 'Books and games'}" aria-label="Search everything" autocomplete="off" value="${h(q)}"></label>` : ''}<div id="body" style="display:grid;gap:28px"></div>`;
-    list();
+    const cs = covers(), as = menu.apps.filter(a => good(a.url)), y = scrollY, seeking = !!$('#seek'), warn = `${backup()[1] ? `<p class="warn">${h(backup()[0])}</p>` : ''}${failed.length ? `<p class="warn" role="alert">${failed.join(' and ')} could not be loaded. Check your connection.</p>` : ''}`;
+    app.innerHTML = `<div id="covers"><div class="reel" tabindex="0" role="group" aria-label="Covers">${cs.map(c => `<section class="cov" aria-label="${c.name}" style="--fs:${c.fs};--tone:${c.tone};--shade:${c.shade};--name:${c.ink || '#fff'};--pos:${c.pos || '50% 50%'}">${c.pic}<span class="gloss"></span><h1 aria-label="${c.name}">${[...c.name].map((l, i) => `<span aria-hidden="true" style="--n:${i}">${l}</span>`).join('')}</h1><div class="said">${c.said}</div></section>`).join('')}</div>
+      <div class="head dark"><button class="tap" id="menu" aria-label="Open the menu"><svg class="i" viewBox="0 0 32 24" aria-hidden="true"><path d="M2 6h28M2 17h18"/></svg></button>${R || L ? `<button class="tap" id="find" aria-label="Search everything">${I('M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 0 0 0-13M15.500 15.500 21 21')}</button>` : ''}</div>${cs.length > 1 ? `<div class="dots">${cs.map(c => `<button aria-label="Show ${c.name}"><i></i></button>`).join('')}</div>` : ''}</div>
+      ${warn || R || L ? `<section id="today"><div class="wrap">${warn}${R || L ? `<h2 class="rev">Today</h2>${now()}` : ''}</div></section>` : ''}
+      <section id="apps"><div class="wrap"><h2 class="rev" style="margin-bottom:14px">Our apps</h2>${as.map(a => `<a class="app tap" href="${h(a.url)}"${out(a)}>${gem(a)}<span><b>${h(title(a))}</b><span>${h(a.about)}</span></span>${ICO.go}</a>`).join('') || '<p>No apps have been chosen for you yet.</p>'}
+      <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}</div></section>
+      ${as.length ? `<nav id="dock" aria-label="Our apps"><div>${as.slice(0, 5).map(a => `<a class="tap" href="${h(a.url)}"${out(a)}>${gem(a)}${h(NAMES[a.id] || title(a).slice(0, 10))}</a>`).join('')}</div></nav>` : ''}`;
+    document.documentElement.style.overflow = ''; reel(); scrollTo(0, y); if (seeking || q) seek();
   }
-  app.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; opened.clear(); try { sessionStorage.setItem('family-q', q); } catch { /* no storage */ } list(); } });
-  app.addEventListener('change', async e => { if (e.target.id !== 'night') return; const id = e.target.value, was = L.night; L.night = id ? [{ day: today(), item_id: id }] : []; list(); const r = id ? await sb.from('game_nights').upsert({ day: today(), item_id: id }) : await sb.from('game_nights').delete().eq('day', today()); if (r.error) { L.night = was; list(); app.insertAdjacentHTML('beforeend', '<p class="warn" role="alert">The game was not saved. Try again.</p>'); } });
+  app.addEventListener('input', e => { if (e.target.id === 'q') { keepQ(e.target.value); opened.clear(); list(); } });
+  app.addEventListener('change', async e => { if (e.target.id !== 'night') return; const id = e.target.value, was = L.night; L.night = id ? [{ day: today(), item_id: id }] : []; draw(); const r = id ? await sb.from('game_nights').upsert({ day: today(), item_id: id }) : await sb.from('game_nights').delete().eq('day', today()); if (r.error) { L.night = was; draw(); $('#today .wrap').insertAdjacentHTML('beforeend', '<p class="warn" role="alert">The game was not saved. Try again.</p>'); } });
   app.addEventListener('click', async e => {
     const m = e.target.closest('[data-more]'); if (m) { opened.add(m.dataset.more); return list(); }
+    if (e.target.closest('#menu')) return window.FamilyApps.open('front'); if (e.target.closest('#find')) return seek(); if (e.target.closest('[data-close]')) return shut();
     if (e.target.id === 'out') { await window.Offline.clear(); await sb.auth.signOut({ scope: 'local' }).catch(() => {}); window.FamilyApps.forget(); try { sessionStorage.removeItem('family-q'); } catch { /* no storage */ } location.reload(); }
   });
+  addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
   let uid = null;
   function login(msg) {
-    app.innerHTML = `<h1>Family</h1><form id="login"><p>Use the same email and password as in Our Recipes.</p><label class="f">Email<input id="email" type="email" autocomplete="username" required></label><label class="f">Password<input id="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button><p class="warn" role="alert">${h(msg || '')}</p></form>`;
+    document.documentElement.style.overflow = ''; app.innerHTML = `<div class="enter"><div></div><div><h1>Home</h1><form id="login"><p>Use the same email and password as in Our Recipes.</p><label class="f">Email<input id="email" type="email" autocomplete="username" required></label><label class="f">Password<input id="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button><p class="warn" role="alert">${h(msg || '')}</p></form></div></div>`;
     $('#login').onsubmit = async e => { e.preventDefault(); const b = $('.btn'); b.disabled = true; let r; try { r = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value }); } catch (x) { r = { error: x }; } if (r.error) { b.disabled = false; $('[role=alert]').textContent = /invalid login/i.test(r.error.message) ? 'The email or password is not right.' : 'Signing in did not work. Check your connection.'; return; } start(); };
   }
   async function start() {
@@ -133,7 +187,7 @@
       const { session } = ok(await sb.auth.getSession()); if (!session) return login(); uid = session.user.id;
       try { q = sessionStorage.getItem('family-q') || ''; } catch { /* no storage */ }
       await load(); draw();
-    } catch (e) { app.innerHTML = `<h1>Family</h1><p role="alert">${/my_apps/.test(e.message) ? 'Run family-access.sql in Supabase first.' : 'Could not load. Check your connection.'}</p><button class="btn" id="again">Try again</button>`; $('#again').onclick = () => location.reload(); }
+    } catch (e) { app.innerHTML = `<div class="enter"><div></div><div><h1>Home</h1><p role="alert">${/my_apps/.test(e.message) ? 'Run family-access.sql in Supabase first.' : 'Could not load. Check your connection.'}</p><button class="btn" id="again">Try again</button></div></div>`; $('#again').onclick = () => location.reload(); }
   }
   start();
   // Coming back from an app or from the other phone: fetch again, but never under your fingers.
