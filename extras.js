@@ -58,7 +58,7 @@
   const kindsOf = (...names) => { const t = names.filter(Boolean).join(' | '); return KINDS.filter(k => k[1].test(t)); };
 
   window.Extras = function (c) {
-    const { S, db, ui, T, esc, $, icon, bar, go, again, top, toast, ask, lists, reload, time, factor, words, NEED_SQL } = c, NEED_AI = 'Google AI needs its update in Supabase first (the function fetch-page in the chat).';
+    const { S, db, ui, T, esc, $, icon, bar, go, again, top, toast, ask, lists, reload, time, factor, words, NEED_SQL, stepText, TONES } = c, NEED_AI = 'Google AI needs its update in Supabase first (the function fetch-page in the chat).';
     const find = id => db.recipes.find(r => r.id === id), secs = x => x.from != null ? clock(x.from) + (x.to ? ' to ' + clock(x.to) : '') : '';
 
     // ---------- video per step ----------
@@ -74,13 +74,15 @@
     const views = {}, acts = {}, forms = {};
     views.clips = ({ id }) => {
       const r = find(id); if (!r) return bar('Video per step') + '<main class="page"><p>This recipe was removed.</p></main>'; const v = Web.youtube(r.video_url), w = ui.clips = ui.clips && ui.clips.id === id ? ui.clips : { id, steps: r.steps.map(x => ({ ...x })) };
-      return bar('Video per step') + `<main class="page clips"><div class="stick"><div class="video" id="stage"><button data-do="clipplay" data-v="${v.id}"><span>${icon('play')}</span>Play video</button></div><p class="stagebar"><span>Now at <b id="at">0:00</b></span><button class="link" data-do="nudge" data-d="-10">Back 10 s</button><button class="link" data-do="nudge" data-d="10">Ahead 10 s</button></p></div>
-        <button class="btn second" data-do="clipai">Find the times with Google AI</button><p class="say" id="busy" role="status"></p><p class="muted">Or play the video, and tap Starts here and Stops here at the right moment.</p>
-        <ol class="method">${w.steps.map((x, i) => `<li><span>${esc(words(x.text))}<span class="cliprow"><button data-do="clipset" data-n="${i}" data-k="from">Starts here${x.from != null ? `<b>${clock(x.from)}</b>` : ''}</button><button data-do="clipset" data-n="${i}" data-k="to">Stops here${x.to ? `<b>${clock(x.to)}</b>` : ''}</button>${x.from != null ? `<button data-do="cliptry" data-n="${i}" aria-label="Try step ${i + 1}">${icon('play')}</button><button data-do="clipno" data-n="${i}" aria-label="Remove the times of step ${i + 1}">${icon('close')}</button>` : ''}</span></span></li>`).join('')}</ol>
+      return bar('Video per step') + `<main class="page clips"><div class="stick"><div class="video" id="stage"><button data-do="clipplay" data-v="${v.id}"><span>${icon('play')}</span>Play video</button></div><p class="stagebar"><span>Now at <b id="at">0:00</b></span><button class="link" data-do="nudge" data-d="-10" aria-label="Back 10 seconds">− 10 s</button><button class="link" data-do="nudge" data-d="10" aria-label="Ahead 10 seconds">+ 10 s</button></p></div>
+        <p class="lede">Play the video. When a step begins, tap <b>Starts here</b>. When it ends, tap <b>Stops here</b>.</p>
+        <button class="btn second" data-do="clipai">Or let Google AI find the times</button><p class="say" id="busy" role="status"></p>
+        <ol class="marks">${w.steps.map((x, i) => `<li style="--c:${TONES[i % TONES.length]}"><header><b class="foil" aria-hidden="true">${i + 1}</b><span>${x.from == null ? 'No times yet' : x.to ? `${clock(x.from)} to ${clock(x.to)}` : `From ${clock(x.from)}`}</span></header><div class="txt">${stepText(words(x.text))}</div>
+          <div class="cliprow">${[['from', 'Starts here', x.from != null], ['to', 'Stops here', !!x.to]].map(([k, t, on]) => `<button data-do="clipset" data-n="${i}" data-k="${k}"${on ? ' class="on"' : ''}>${t}${on ? `<b>${clock(x[k])}</b>` : ''}</button>`).join('')}</div>${x.from != null ? `<div class="cliprow small"><button data-do="cliptry" data-n="${i}" aria-label="Try step ${i + 1}">${icon('play')}Try it</button><button data-do="clipno" data-n="${i}" aria-label="Remove the times of step ${i + 1}">${icon('close')}Remove</button></div>` : ''}</li>`).join('')}</ol>
         <div class="dock"><button class="btn" data-do="clipsave">Save the times</button></div></main>`;
     };
     const timer = { onTime: t => { const b = $('#at'); if (b) b.textContent = clock(t); } };
-    const redraw = () => { const m = $('.clips .method'), d = document.createElement('div'); d.innerHTML = views.clips(top()); if (m) m.replaceWith(d.querySelector('.method')); }; // keeps the video playing
+    const redraw = () => { const m = $('.clips .marks'), d = document.createElement('div'); d.innerHTML = views.clips(top()); if (m) m.replaceWith(d.querySelector('.marks')); }; // keeps the video playing
     const useTimes = (steps, times) => steps.map((x, i) => { const { from, to, ...rest } = x; return { ...rest, ...clip(span((times || [])[i])) }; });
     Object.assign(acts, {
       clips: () => { ui.clips = null; go('clips', { id: top().id }); },

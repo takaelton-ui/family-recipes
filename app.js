@@ -424,7 +424,7 @@
     const box = $('#with'), x = $('.with', box) ? $('.with', box).scrollLeft : 0, base = found({ ...ui.f, main: [] }), on = ui.f.main, day = Math.floor(Date.now() / 6048e5);
     const xs = K.MAINS.map(m => { const all = base.filter(r => mainsOf(r).includes(m[0])); return { k: m[0], l: m[1], n: on.length && !on.includes(m[0]) ? all.filter(r => on.every(k => mainsOf(r).includes(k))).length : all.length, pic: db.recipes.filter(r => r.category !== 'Ideas' && db.photos[r.photo_path] && mainsOf(r).includes(m[0])).map(r => [r, (m[3].test(r.title) ? 4 : 0) + (r.category === 'Main' ? 2 : 0) - mainsOf(r).length + (r.id.length * 7 + day) % 3 / 3]).sort((a, b) => b[1] - a[1])[0] }; }).filter(m => m.n || on.includes(m.k));
     if (db.recipes.length < 12 || xs.length < 3 && !on.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `<h2 class="hid">Main ingredient</h2><div class="with" role="group" aria-label="Main ingredient">${xs.map(m => `<button data-do="main" data-k="${m.k}" aria-pressed="${on.includes(m.k)}"><span class="pic">${m.pic ? `<img alt="" loading="lazy" src="${esc(db.photos[m.pic[0].photo_path])}">` : window.Icons.dish({ title: m.l }).svg}</span>${esc(m.l)}<small>${m.n}</small></button>`).join('')}</div>`;
+    box.innerHTML = `<h2 class="hid">Main ingredient</h2><div class="with${ui.allMains ? '' : ' few'}" role="group" aria-label="Main ingredient">${xs.map(m => `<button data-do="main" data-k="${m.k}" aria-pressed="${on.includes(m.k)}"><span class="pic">${m.pic ? `<img alt="" loading="lazy" src="${esc(db.photos[m.pic[0].photo_path])}">` : window.Icons.dish({ title: m.l }).svg}</span>${esc(m.l)}<small>${m.n}</small></button>`).join('')}</div>${xs.length > 8 ? `<button class="link more" data-do="allmains" aria-expanded="${!!ui.allMains}">${ui.allMains ? 'Show fewer' : `Show all ${xs.length} ingredients`}</button>` : ''}`;
     $('.with', box).scrollLeft = x;
   }
   const mainName = k => (K.MAINS.find(m => m[0] === k) || [k, k])[1];
@@ -777,6 +777,7 @@
     tostep: b => { const n = +b.dataset.n; if ($('.steplist')) $('.steplist').remove(); turn(n - ui.step); },
     allsteps: () => { const r = db.recipes.find(x => x.id === top().id), d = document.createElement('div'); d.className = 'steplist'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'All steps');
       d.innerHTML = `<header><button class="link" data-do="closesteps">${icon('back')}Back</button></header><h2>All steps</h2>${r.steps.map((s, i) => { const p = parts(words(s.text)); return `<button data-do="tostep" data-n="${i}" style="--c:${TONES[i % TONES.length]}"${i === ui.step ? ' aria-current="step"' : ''}><b class="foil">${i + 1}</b><span><b>${esc(p.title || p.xs[0])}</b>${p.title && p.xs[0] ? `<small>${esc(p.xs.join(' '))}</small>` : ''}</span></button>`; }).join('')}`; $('.cook').append(d); $('button', d).focus(); },
+    allmains: b => { ui.allMains = !ui.allMains; const w = b.previousElementSibling; w.classList.toggle('few', !ui.allMains); b.textContent = ui.allMains ? 'Show fewer' : `Show all ${w.children.length} ingredients`; b.setAttribute('aria-expanded', !!ui.allMains); },
     closesteps: () => { $('.steplist').remove(); $('[data-do=allsteps]').focus(); },
     play: b => { const f = document.createElement('iframe'); f.src = 'https://www.youtube-nocookie.com/embed/' + b.dataset.v + '?autoplay=1&playsinline=1&rel=0' + (+b.dataset.t ? '&start=' + b.dataset.t : ''); f.title = 'Recipe video'; f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; b.parentNode.replaceChildren(f); },
     unlead: b => { try { localStorage.setItem('notlead', JSON.stringify([...notLead(), b.closest('#lead').dataset.id].slice(-300))); } catch (e) { /* private browsing: only for now */ } $('#lead').innerHTML = ''; lead(true); },
@@ -960,7 +961,7 @@
     }
   };
   F = window.Family({ S, db, ui, P, T, esc, $, $$, icon, bar, tabs, picture, face, member, score, time, go, back, again, home, top, toast, fail, ask, sheet, lists, reload, lacks, stocked, atHome, usage, itemKey, planned, kept, factor, portions, amt, words, card, mainsOf, openDraft, linkOnly, stockKey, seen, shopsOf, picOrAdd, root, NEED_SQL, CATS });
-  X = window.Extras({ S, db, ui, P, T, esc, $, icon, bar, go, back, again, top, toast, ask, lists, reload, time, factor, words, usage, blank, fromAI, fetchPhotos, awake, NEED_SQL, say: t => say(t), openDraft: (d, d_) => { openDraft(d); dirty = !!d_; } });
+  X = window.Extras({ stepText, TONES, S, db, ui, P, T, esc, $, icon, bar, go, back, again, top, toast, ask, lists, reload, time, factor, words, usage, blank, fromAI, fetchPhotos, awake, NEED_SQL, say: t => say(t), openDraft: (d, d_) => { openDraft(d); dirty = !!d_; } });
   Object.assign(views, X.views); Object.assign(acts, X.acts); Object.assign(forms, X.forms); Object.assign(EXTRA, X.EXTRA);
   Object.assign(views, F.views); Object.assign(acts, F.acts); Object.assign(forms, F.forms);
   root.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('.btn:not([type])', e.target), () => forms[e.target.dataset.form](e.target)); });
