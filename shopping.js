@@ -93,7 +93,7 @@ window.Shopping = function (c) {
     return [...m.values()].filter(p => p.name);
   }
   const LOOSE = new Set(['paprika', 'puree', 'jam', 'ginger ale', 'soy', 'fish', 'peper', 'pepper', 'room', 'worst', 'fruit']);
-  const NEVER = /vaatwas|wasmiddel|afwas|shampoo|douche|tandpasta|zeep|reiniger|hondenvoer|kattenvoer|geurkaars/; // not food
+  const NEVER = /vaatwas|wasmiddel|afwas|shampoo|douche|tandpasta|zeep|reiniger|hondenvoer|kattenvoer|geurkaars|\blay s\b|\blays\b|sensations|doritos|pringles|ben en jerry|popcorn|magnum\b/; // not food, or a snack
   const calls = new Map(); // every name an ingredient goes by, as words
   function namesOf(x) {
     if (!calls.has(x.k)) { const m = P.exact(x.en) || P.exact(x.nl); calls.set(x.k, [...new Set([x.nl, x.en, ...(SHELF[x.en] || '').split(','), ...(m ? m.names.filter(n => !LOOSE.has(n)) : [])].filter(Boolean))].map(n => plain(n).map(stem)).filter(w => w.length)); }
