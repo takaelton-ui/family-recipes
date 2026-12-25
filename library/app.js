@@ -502,13 +502,24 @@ async function refresh() {
 const door = inner => { app.innerHTML = `<header class="top"><div class="wrap row" style="display:flex"><h1>Our Library</h1>${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${FamilyApps.icon}</button>` : ''}</div></header><main class="page">${inner}</main>`; };
 // Links from the family home page and from shelf labels: ?item=<id> or ?shelf=<id>
 let wanted = null; try { const p = new URLSearchParams(location.search), id = p.get('item') || p.get('shelf') || ''; if (/^[\w-]{1,60}$/.test(id)) { wanted = {v: p.has('item') ? 'book' : 'shelf', id, from: p.get('from') === 'home'}; history.replaceState(null, '', location.pathname); } } catch { /* a normal start */ }
+const fill = d => { books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors}; ready = true; };
 async function enter() {
+  const old = await S.saved();
+  if (old && old.people.some(p => p.id === S.me)) { // the saved copy first, the newest version right after it
+    fill(old); begin();
+    (async () => { if (!(await window.Offline.within(S.session(), 9000))) { await window.Offline.clear(); location.reload(); return; } await refresh(); if (!S.offline && !people().some(p => p.id === S.me)) location.reload(); })().catch(e => { if (window.Offline.isNet(e)) window.Offline.say('No internet. You see the saved copy.'); });
+    return;
+  }
   try { await refresh(); } catch (e) { door(`<h2>${e.need ? 'Almost there' : 'Could not load'}</h2><p>${h(e.message)}</p><button class="btn" onclick="location.reload()">Try again</button>`); return; }
   if (!people().some(p => p.id === S.me)) { door('<h2>No access yet</h2><p>You are signed in, but this account may not use Our Library. The person who manages the family can change that.</p><button class="btn second" data-a="signout">Sign out</button>'); return; }
+  begin();
+}
+function begin() {
   if (wanted) { const {from, ...w} = wanted; wanted = null; if (w.v === 'book' && !byId(w.id)) toast('This item is no longer there.'); else { stack = [w]; homeward = from; } }
   draw();
 }
 (async () => {
+  if (window.Offline.uid(window.APP_CONFIG.supabaseUrl) && await S.saved()) return enter();
   let inside = false; try { inside = await S.session(); } catch (e) { toast(e.message); }
   if (inside) return enter();
   door('<form id="login" style="display:grid;gap:16px"><p>Use the same email and password as in Our Recipes.</p><label class="f">Email<input id="email" type="email" autocomplete="username" required></label><label class="f">Password<input id="password" type="password" autocomplete="current-password" required></label><button class="btn">Sign in</button></form>');

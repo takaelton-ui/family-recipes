@@ -147,12 +147,14 @@
   const photosOf = r => [r.photo_path, ...r.steps.map(s => s.photo)].filter(Boolean);
   const drop = ps => ps.forEach(p => S.dropPhoto(p).catch(console.error));
   async function reload() {
-    const d = await S.load();
+    use(await S.load());
+    try { db.photos = await S.photoUrls([...db.recipes.flatMap(photosOf), ...(db.foods || []).map(f => f.photo_path)]); } catch (e) { console.error(e); }
+  }
+  function use(d) {
     Object.assign(db, d);
     for (const r of db.recipes) r.steps = r.steps.map(x => typeof x === 'string' ? { text: x } : x);
     for (const r of db.recipes) { r.tags = r.tags || []; r.category = r.category || ''; r.cuisine = r.cuisine || ''; }
     T.learn(db.names.map(n => [n.en, n.nl])); P.build(db.names); uses = null; about = null; shelf_ = null;
-    try { db.photos = await S.photoUrls([...db.recipes.flatMap(photosOf), ...(db.foods || []).map(f => f.photo_path)]); } catch (e) { console.error(e); }
   }
 
   // ---------- moving between screens ----------
@@ -927,23 +929,50 @@
     else acts[v]();
     homeward = wanted.from;
   }
-  async function enter() { await reload(); stack = [{ v: S.demo || member(S.me) ? 'home' : 'stranger' }]; render(); openWanted(); if (sentLink && top().v === 'home') { go('web'); if ($('#link')) $('#link').value = sentLink; sentLink = ''; } if (member(S.me)) F.resumeOven(); }
+  const calm = () => LIVE.includes(top().v) && !$('dialog') && !['q', 'iq'].includes((document.activeElement || {}).id) && (document.activeElement || {}).name !== 'line'; // nothing being typed or chosen
+  const people = () => { if (S.demo || member(S.me)) return true; stack = [{ v: 'stranger' }]; render(); return false; };
+  // Get what is new, and send what was waiting. Without a connection the saved copy stays on the screen.
+  let busyNet = false;
+  async function catchUp() {
+    if (busyNet) return; busyNet = true;
+    try { await S.sync(); const was = JSON.stringify([db.recipes, db.groceries, db.plan, db.stock, db.meals, Object.keys(db.photos).length]); await reload(); if (people() && calm() && was !== JSON.stringify([db.recipes, db.groceries, db.plan, db.stock, db.meals, Object.keys(db.photos).length])) again(); }
+    finally { busyNet = false; }
+  }
+  S.tell = n => window.Offline.say(!S.offline ? '' : n ? `No internet. ${n === 1 ? '1 change is' : n + ' changes are'} saved here and will be sent later.` : 'No internet. You see the saved copy.');
+  async function first() { // the saved copy is on the screen at once; the newest version follows
+    const old = await S.saved(); if (!old) return false;
+    use(old.d); db.photos = old.photos; if (!member(S.me)) return false; show();
+    if (navigator.onLine === false) S.down();
+    (async () => { if (!(await window.Offline.within(S.session(), 9000))) { await window.Offline.clear(); stack = [{ v: 'login' }]; render(); return; } await catchUp(); live(); })().catch(e => { if (window.Offline.isNet(e)) S.down(); else fail(e); });
+    return true;
+  }
+  let watching = false;
+  function live() {
+    if (watching || S.demo || !member(S.me)) return; watching = true;
+    try { S.watch(() => { if (S.offline || document.hidden) return; lists().then(() => { if (calm()) again(); }).catch(() => {}); }); } catch (e) { console.warn('No live updates', e); }
+  }
+  addEventListener('online', () => { if (S.me && !S.demo) S.sync().then(() => S.session()).then(catchUp).then(live).catch(() => {}); });
+  setInterval(() => { if (S.offline && S.me && !document.hidden) S.session().then(catchUp).then(live).catch(() => {}); }, 20000);
+  async function enter() { await reload(); show(); live(); }
+  function show() { stack = [{ v: S.demo || member(S.me) ? 'home' : 'stranger' }]; render(); openWanted(); if (sentLink && top().v === 'home') { go('web'); if ($('#link')) $('#link').value = sentLink; sentLink = ''; } if (member(S.me)) F.resumeOven(); }
   (async () => {
     let backFromMs = false;
     try { backFromMs = await ON.start(); } catch (e) { fail(e); }
     try {
-      if (!(await S.session())) { stack = [{ v: 'login' }]; render(); return; }
-      await enter();
+      if (!(!S.demo && !backFromMs && await first())) {
+        if (!(await S.session())) { stack = [{ v: 'login' }]; render(); return; }
+        await enter();
+      }
       if (backFromMs && member(S.me)) { stack.push({ v: 'add' }); acts.onenote(); }
     } catch (e) { fail(e); root.innerHTML = door('<h1>Could not load</h1><p>Check your connection and try again.</p><button class="btn" id="retry">Try again</button>'); $('#retry').onclick = () => location.reload(); }
   })();
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('.usual')) ui.usual = e.target.open; }, true);
   document.addEventListener('click', e => { const a = e.target.closest('a[data-sent]'); if (a) { ui.sent = a.dataset.sent; setTimeout(() => { if (top().v === 'ah') again(); }, 800); } });
   // While the grocery list is open, show what the other phone ticks.
-  setInterval(() => { if (S.demo || !S.me || document.hidden || top().v !== 'groceries' || !db.groceries || $('dialog') || (document.activeElement || {}).name === 'line') return; const was = JSON.stringify([db.stock, db.plan, db.groceries]); lists().then(() => { if (top().v === 'groceries' && !$('dialog') && was !== JSON.stringify([db.stock, db.plan, db.groceries])) again(); }).catch(() => {}); }, 15000);
+  setInterval(() => { if (S.demo || !S.me || document.hidden || top().v !== 'groceries' || !db.groceries || $('dialog') || (document.activeElement || {}).name === 'line') return; const was = JSON.stringify([db.stock, db.plan, db.groceries]); if (S.live && Date.now() % 60000 > 15000) return; lists().then(() => { if (top().v === 'groceries' && !$('dialog') && was !== JSON.stringify([db.stock, db.plan, db.groceries])) again(); }).catch(() => {}); }, 15000);
   const LIVE = ['home', 'recipe', 'pantry', 'groceries', 'ah', 'week', 'books', 'book', 'diary', 'votes', 'useup', 'todo'];
   // Fetch changes made on the other phone when the app comes back into view.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && LIVE.includes(top().v)) reload().then(() => { if (LIVE.includes(top().v) && !['q', 'iq'].includes((document.activeElement || {}).id) && (document.activeElement || {}).name !== 'line') again(); }).catch(console.error); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && LIVE.includes(top().v)) catchUp().catch(console.error); });
 
   // Browsers keep old files for a while. When a newer version is online, the app loads it by itself.
   let looked = 0;

@@ -45,6 +45,7 @@
     const [r, l, p, b] = await Promise.all([part('recipes', recipes), part('library', library), who, runs]);
     if (n !== turn) return; // a newer answer is on its way
     saved = b.error ? null : b.data[0] || {}; menu = mine; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
+    window.Offline.say(''); if (!bad.length) window.Offline.set('home', { me0: uid, saved, menu, R, L, me });
   }
 
   // ---------- today ----------
@@ -114,7 +115,7 @@
   app.addEventListener('change', async e => { if (e.target.id !== 'night') return; const id = e.target.value, was = L.night; L.night = id ? [{ day: today(), item_id: id }] : []; list(); const r = id ? await sb.from('game_nights').upsert({ day: today(), item_id: id }) : await sb.from('game_nights').delete().eq('day', today()); if (r.error) { L.night = was; list(); app.insertAdjacentHTML('beforeend', '<p class="warn" role="alert">The game was not saved. Try again.</p>'); } });
   app.addEventListener('click', async e => {
     const m = e.target.closest('[data-more]'); if (m) { opened.add(m.dataset.more); return list(); }
-    if (e.target.id === 'out') { await sb.auth.signOut({ scope: 'local' }).catch(() => {}); window.FamilyApps.forget(); try { sessionStorage.removeItem('family-q'); } catch { /* no storage */ } location.reload(); }
+    if (e.target.id === 'out') { await window.Offline.clear(); await sb.auth.signOut({ scope: 'local' }).catch(() => {}); window.FamilyApps.forget(); try { sessionStorage.removeItem('family-q'); } catch { /* no storage */ } location.reload(); }
   });
   let uid = null;
   function login(msg) {
@@ -123,6 +124,12 @@
   }
   async function start() {
     try {
+      const Off = window.Offline, was = Off.uid(cfg.supabaseUrl), old = was && await Off.get('home');
+      if (old && old.me0 === was) { // the saved copy first
+        uid = was; ({ saved, menu, R, L, me } = old); try { q = sessionStorage.getItem('family-q') || ''; } catch { /* no storage */ } draw();
+        (async () => { const { session } = ok(await Off.within(sb.auth.getSession(), 9000)); if (!session) { await Off.clear(); return login(); } await load(); if (!['q', 'night'].includes(document.activeElement?.id)) draw(); })().catch(e => { if (Off.isNet(e) || !navigator.onLine) Off.say('No internet. You see the saved copy.'); else console.error(e); });
+        return;
+      }
       const { session } = ok(await sb.auth.getSession()); if (!session) return login(); uid = session.user.id;
       try { q = sessionStorage.getItem('family-q') || ''; } catch { /* no storage */ }
       await load(); draw();

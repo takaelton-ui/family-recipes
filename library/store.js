@@ -58,12 +58,18 @@ window.LibraryStore = (function () {
     if (whole) return data;
     return (data.items || []).map(x => ({ ...x, full: !!data.full }));
   }
+  const Off = window.Offline;
   const s = {
-    me: null, older: false, noReviews: false,
+    me: null, older: false, noReviews: false, offline: false,
+    saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; Object.assign(links, x.links); return x.d; },
     session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
     signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
-    signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
+    signOut: async () => { await Off.clear(); ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
     load: async () => {
+      try { const d = await Off.within(s.fetch(), 30000); s.offline = false; Off.say(''); if (d.people.length) Off.set('library', { me: s.me, d, links: { ...links } }); return d; }
+      catch (e) { if (Off.isNet(e) || /Check your connection/.test(e.message)) { s.offline = true; if (await Off.get('library')) Off.say('No internet. You see the saved copy.'); } throw e; }
+    },
+    fetch: async () => {
       const who = await sb.rpc('library_people'), members = who.error ? /library_people/.test(who.error.message) ? await all('members', ['sort', 'user_id']) : ok(who) : who.data;
       if (!members.some(m => m.user_id === s.me)) return { people: [], shelves: [], books: [], authors: {} };
       const [shelves, items, marks, authors] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; })]);

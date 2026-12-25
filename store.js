@@ -39,7 +39,7 @@
     const names = [], photos = new Map(), copy = x => JSON.parse(JSON.stringify(x));
     return {
       oven: async b => b.do === 'state' ? { linked: true, name: 'Example oven', online: true, remote: true, start: false, door: 'Closed', is: 'Ready', now: 21, running: null } : { sent: true, started: !!b.start, timed: true, stopped: true },
-      demo: true, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
+      demo: true, saved: async () => null, watch: () => {}, sync: async () => {}, me: 'a', session: async () => true, signIn: async () => {}, signOut: async () => {}, password: async () => {},
       load: async () => copy({ members, recipes, ratings, names, stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }),
       loadLists: async () => copy({ stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }),
       mealSave: async x => { const o = x.id && meals.find(y => y.id === x.id); if (o) Object.assign(o, x); else meals.push({ recipe_id: null, title: '', servings: 1, created_at: new Date().toISOString(), ...x, id: 'm' + ++n }); },
@@ -78,7 +78,8 @@
 
   function cloud() {
     const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
-    const ok = ({ data, error }) => { if (error) throw new Error(/schema cache|relation .* does not exist|column .* does not exist|null value in column "servings"/i.test(error.message) ? 'The database needs the update from Claude first (the SQL file in the chat).' : error.message); return data; };
+    const Off = window.Offline, NONET = 'No internet connection. Try again when you are online.';
+    const ok = ({ data, error }) => { if (error && Off.isNet(error) && !/edge function/i.test(error.message)) throw Object.assign(new Error(NONET), { net: true }); if (error) throw new Error(/schema cache|relation .* does not exist|column .* does not exist|null value in column "servings"/i.test(error.message) ? 'The database needs the update from Claude first (the SQL file in the chat).' : error.message); return data; };
     async function all(table, order) { // Supabase returns at most 1000 rows per request
       const out = [];
       for (let i = 0; ; i += 1000) {
@@ -87,17 +88,48 @@
       }
     }
     const maybe = (table, order) => all(table, order).catch(e => { if (/update from Claude/.test(e.message)) return null; throw e; }); // null: the table is not there yet
+    async function fetchLists() { const [stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key']), maybe('meals', ['day', 'created_at']), maybe('books', ['name', 'id']), maybe('book_recipes', ['book_id', 'created_at']), maybe('diary', ['made_on', 'id']), maybe('votes', ['recipe_id', 'user_id']), maybe('ingredient_photos', ['key']), maybe('shop_links', ['key', 'created_at']), maybe('nutrition', ['recipe_id'])]); return { stock, plan: groceries && plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }; }
+    // ---------- without internet ----------
+    // Changes to the grocery list wait here until they have arrived, in order.
+    let ops = [], chain = Promise.resolve(), last = null; try { ops = JSON.parse(localStorage.getItem('recipes-waiting')) || []; } catch (e) { /* no storage */ }
+    const keepOps = () => { try { localStorage.setItem('recipes-waiting', JSON.stringify(ops)); } catch (e) { /* no storage */ } };
+    const net = on => { s.offline = !on; if (s.tell) s.tell(ops.length); };
+    const flush = () => chain = chain.catch(() => {}).then(async () => {
+      while (ops.length) {
+        const o = ops[0];
+        try {
+          const { data: who } = await Off.within(sb.auth.getSession(), 10000); if (!who || !who.session) throw Object.assign(new Error(NONET), { net: true }); // never send it without a sign-in
+          ok(await Off.within(o.row ? sb.from('groceries').upsert(o.row) : sb.from('groceries').delete().in('key', o.keys), 10000)); }
+        catch (e) { if (e.net) { net(false); throw e; } ops.shift(); keepOps(); throw e; }
+        ops.shift(); keepOps(); net(true);
+      }
+    });
+    async function change(xs) { ops.push(...xs); keepOps(); const p = flush(); if (s.offline || navigator.onLine === false) { p.catch(() => {}); net(false); return; } try { await p; } catch (e) { if (!e.net) throw e; } }
+    function waiting(rows) { // the list as it will be once the waiting changes have arrived
+      if (!rows || !ops.length) return rows; let out = rows.map(x => ({ ...x }));
+      for (const o of ops) { if (!o.row) { out = out.filter(x => !o.keys.includes(x.key)); continue; } const at = out.find(x => x.key === o.row.key); if (at) Object.assign(at, o.row); else out.push({ en: '', nl: '', grp: 'Other', amount: '', wanted: false, done: false, hidden: false, ...o.row }); }
+      return out;
+    }
+    const remember = d => { last = { ...(last || {}), ...d }; if (last.recipes) Off.set('recipes', { me: s.me, at: Date.now(), d: last }); };
     const s = {
-      demo: false, me: null,
+      demo: false, me: null, offline: false, tell: null, down: () => net(false),
+      saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('recipes'); if (!x || x.me !== me || !x.d.recipes) return null; s.me = me; last = x.d; return { d: { ...x.d, groceries: waiting(x.d.groceries) }, photos: await Off.get('recipe-photos') || {} }; },
+      sync: async () => { if (ops.length) await flush().catch(e => { if (!e.net) console.error(e); }); },
+      watch: fn => { let t = null; const c = sb.channel('kitchen'); for (const table of ['groceries', 'plan', 'stock', 'meals']) c.on('postgres_changes', { event: '*', schema: 'public', table }, () => { clearTimeout(t); t = setTimeout(fn, 350); }); c.subscribe(x => { s.live = x === 'SUBSCRIBED'; }); },
       session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
       signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
-      signOut: async () => { ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
+      signOut: async () => { await s.sync(); ops = []; keepOps(); last = null; await Off.clear(); ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
       password: async password => { ok(await sb.auth.updateUser({ password })); },
       load: async () => {
-        const [members, recipes, ratings, names, lists] = await Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), s.loadLists()]);
-        return { members, recipes, ratings, names, ...lists };
+        try {
+          const [members, recipes, ratings, names, lists] = await Off.within(Promise.all([all('members', ['sort', 'user_id']), all('recipes', ['id']), all('ratings', ['recipe_id', 'user_id']), all('ingredient_names', ['en']), fetchLists()]), 30000);
+          const d = { members, recipes, ratings, names, ...lists }; net(true); remember(d); return { ...d, groceries: waiting(d.groceries) };
+        } catch (e) { if (!e.net || !last || !last.recipes) throw e; net(false); return structuredClone({ ...last, groceries: waiting(last.groceries) }); }
       },
-      loadLists: async () => { const [stock, plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition] = await Promise.all([maybe('stock', ['en', 'id']), maybe('plan', ['created_at', 'recipe_id']), maybe('groceries', ['key']), maybe('ah_products', ['key']), maybe('usuals', ['key']), maybe('meals', ['day', 'created_at']), maybe('books', ['name', 'id']), maybe('book_recipes', ['book_id', 'created_at']), maybe('diary', ['made_on', 'id']), maybe('votes', ['recipe_id', 'user_id']), maybe('ingredient_photos', ['key']), maybe('shop_links', ['key', 'created_at']), maybe('nutrition', ['recipe_id'])]); return { stock, plan: groceries && plan, groceries, ah, usuals, meals, books, inBook, diary, votes, foods, shops, nutrition }; },
+      loadLists: async () => {
+        try { const d = await Off.within(fetchLists(), 10000); net(true); remember(d); if (ops.length) flush().catch(() => {}); return { ...d, groceries: waiting(d.groceries) }; }
+        catch (e) { if (!e.net || !last || last.groceries === undefined) throw e; net(false); const { members, recipes, ratings, names, ...d } = last; return structuredClone({ ...d, groceries: waiting(d.groceries) }); }
+      },
       mealSave: async ({ id, ...x }) => { ok(id ? await sb.from('meals').update(x).eq('id', id) : await sb.from('meals').insert(x)); },
       mealDrop: async id => { ok(await sb.from('meals').delete().eq('id', id)); },
       bookSave: async ({ id, ...x }) => id ? (ok(await sb.from('books').update(x).eq('id', id)), id) : ok(await sb.from('books').insert(x).select('id').single()).id,
@@ -117,8 +149,8 @@
       ahDrop: async key => { ok(await sb.from('ah_products').delete().eq('key', key)); },
       planSave: async (recipe_id, servings) => { ok(await sb.from('plan').upsert({ recipe_id, servings })); },
       planDrop: async ids => { if (ids.length) ok(await sb.from('plan').delete().in('recipe_id', ids)); },
-      groceriesSave: async xs => { for (const x of xs) ok(await sb.from('groceries').upsert(x)); },
-      groceriesDrop: async keys => { for (let i = 0; i < keys.length; i += 50) ok(await sb.from('groceries').delete().in('key', keys.slice(i, i + 50))); },
+      groceriesSave: xs => change(xs.map(row => ({ row }))),
+      groceriesDrop: keys => { const xs = []; for (let i = 0; i < keys.length; i += 50) xs.push({ keys: keys.slice(i, i + 50) }); return change(xs); },
       save: async (r, id) => ok(id ? await sb.from('recipes').update(pick(r)).eq('id', id).select('id').single() : await sb.from('recipes').insert(pick(r)).select('id').single()).id,
       remove: async id => { ok(await sb.from('recipes').delete().eq('id', id)); },
       rate: async (id, stars) => { ok(stars ? await sb.from('ratings').upsert({ recipe_id: id, user_id: s.me, stars }) : await sb.from('ratings').delete().eq('recipe_id', id).eq('user_id', s.me)); },
@@ -133,9 +165,9 @@
       addPhoto: async f => { const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, await shrink(f), { contentType: 'image/jpeg', cacheControl: '31536000' })); return p; },
       dropPhoto: async p => { ok(await sb.storage.from('photos').remove([p])); },
       photoUrls: async ps => {
-        const out = {};
+        const out = {}; if (s.offline) return await Off.get('recipe-photos') || out;
         for (let i = 0; i < ps.length; i += 200) for (const x of ok(await sb.storage.from('photos').createSignedUrls(ps.slice(i, i + 200), 86400))) if (x.signedUrl) out[x.path] = x.signedUrl;
-        return out;
+        if (ps.length > 1) Off.set('recipe-photos', out); return out;
       },
       oven: async body => { const { data, error } = await sb.functions.invoke('oven', { body }); if (error) { const gone = error.context && error.context.status === 404, e = new Error(gone ? 'The oven link is not set up in Supabase yet.' : /failed to send/i.test(error.message) ? 'The oven part in Supabase could not be reached. Check your connection, and that the function is named oven.' : error.message); e.net = !gone; throw e; } if (data.error) throw new Error(data.error); return data; },
       fetchPage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (d.error) throw new Error(d.error); return d; },

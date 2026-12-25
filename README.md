@@ -12,6 +12,8 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `app.js` and `style.css` hold the screens
 - `supabase/003_stock.sql` adds the list of what is at home, with a status per product
 - `supabase/011_nutrition.sql` keeps the nutrition of each recipe
+- `supabase/014_shared_labels.sql` shares labels between phones (used by home-label-printer) and turns on live updates of the grocery list
+- `offline.js` and `sw.js` keep the apps and the last data on the device. `home-label-printer/sw.js` is the same file with other PAGES
 - `supabase/006_usuals.sql` keeps what is bought often
 - `supabase/005_albert_heijn.sql` remembers which Albert Heijn product you buy for an ingredient
 - `supabase/004_groceries.sql` adds the planned recipes and the grocery list
