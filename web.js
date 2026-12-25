@@ -2,6 +2,11 @@
 (function () {
   'use strict';
   const T = window.RecipeText;
+  // Links the app never opens or shows as a link. A reason, or '' when the link is fine.
+  // Taken over or gone: checked by hand on 25 December 2026. Adverts and short links hide where they go.
+  const GONE = /(^|\.)(thetypicaldad\.com|mahjongtilesgame\.org|dafnelikes\.com)$/, ADS = /(^|\.)(serving-sys\.com|idevaffiliate\.com|doubleclick\.net|googleadservices\.com|googlesyndication\.com|adnxs\.com|taboola\.com|outbrain\.com|popads\.net|propellerads\.com)$|^ads?(erver)?\d*\./, SHORT = /^(bit\.ly|tinyurl\.com|goo\.gl|t\.co|ow\.ly|is\.gd|cutt\.ly|rebrand\.ly|adf\.ly|shorturl\.at|rb\.gy|tiny\.cc|shorte\.st)$/;
+  const host = link => { try { return new URL(link).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return ''; } };
+  function unsafe(link) { let u; try { u = new URL(link); } catch (e) { return ''; } const h = host(link); return GONE.test(h) ? 'the website is gone or was taken over' : ADS.test(h) ? 'an advert, not a recipe' : SHORT.test(h) ? 'a short link that hides where it goes' : u.username || /^[\d.]+$/.test(h) || h.startsWith('[') || /(^|\.)xn--/.test(h) ? 'an unusual address' : ''; }
   function youtube(link) { // returns { id, start } or null
     let u; try { u = new URL(/^https?:/i.test(link || '') ? link : 'https:' + String(link || '').replace(/^(https?:)?/i, '')); } catch (e) { return null; }
     const host = u.hostname.replace(/^(www|m|music)\./, ''), p = u.pathname.split('/').filter(Boolean);
@@ -69,5 +74,5 @@
     };
   }
   const text = html => { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,nav,footer,noscript,svg').forEach(x => x.remove()); return plain(d.body.innerHTML).slice(0, 60000); };
-  window.RecipeWeb = { read, youtube, text };
+  window.RecipeWeb = { read, youtube, text, host, unsafe };
 })();

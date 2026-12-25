@@ -178,7 +178,7 @@
     const FK = 'steps-to-approve', STALE = /\s*(The (full )?method is in the video\.|Only a video was saved in OneNote\.|The steps were not in the note, see the video\.)/g;
     let drafts = {}; try { drafts = JSON.parse(localStorage.getItem(FK)) || {}; } catch (e) { drafts = {}; }
     const keepDrafts = () => { try { localStorage.setItem(FK, JSON.stringify(drafts)); } catch (e) { /* no room: they stay until the app closes */ } };
-    const bare = () => db.recipes.filter(r => !r.steps.length && (Web.youtube(r.video_url) || r.source_url)), ready = () => bare().filter(r => drafts[r.id] && drafts[r.id].steps), failed = () => bare().filter(r => drafts[r.id] && drafts[r.id].why), toRead = () => bare().filter(r => !drafts[r.id]);
+    const bare = () => db.recipes.filter(r => !r.steps.length && (Web.youtube(r.video_url) || (r.source_url && !Web.unsafe(r.source_url)))), ready = () => bare().filter(r => drafts[r.id] && drafts[r.id].steps), failed = () => bare().filter(r => drafts[r.id] && drafts[r.id].why), toRead = () => bare().filter(r => !drafts[r.id]);
     const merged = r => { const d = drafts[r.id]; return { ...JSON.parse(JSON.stringify(r)), ingredients: r.ingredients.length ? r.ingredients : d.ingredients, steps: d.steps, servings: r.servings || d.servings, minutes: r.minutes || d.minutes, category: r.category || d.category, cuisine: r.cuisine || d.cuisine, notes: [(r.notes || '').replace(STALE, '').trim(), d.notes].filter(Boolean).join('\n\n') }; };
     const amount = i => [i.amount, i.unit].filter(Boolean).join(' ');
     async function readOne(r) {
