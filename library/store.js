@@ -13,10 +13,10 @@ window.LibraryStore = (function () {
   const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k)) && !(s.noReviews && k === 'reviews')).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
   const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : '')])), readers: marks[r.id] || {} });
   // Your own cover photos are private, so each needs a link that works for a day.
-  const links = {}, late = {};
+  const links = {}, late = {}, soft = new Set(); // soft: covers without a sharpened copy yet
   async function sign(covers) {
     const want = [...new Set(covers.filter(c => c.startsWith('photo:')).map(c => c.slice(6)))].filter(p => !(late[p] > Date.now()));
-    for (let i = 0; i < want.length; i += 200) { const { data } = await sb.storage.from('photos').createSignedUrls(want.slice(i, i + 200), 86400); for (const x of data || []) if (x.signedUrl) { links['photo:' + x.path] = x.signedUrl; late[x.path] = Date.now() + 80000000; } }
+    if (!want.length) return; try { const { out, better } = await window.Photos.links(sb, want); for (const p in out) { links['photo:' + p] = out[p]; late[p] = Date.now() + 80000000; if (!better.has(p)) soft.add(p); } } catch (e) { console.warn(e); }
   }
   async function picture(file) {
     const url = URL.createObjectURL(file);
@@ -90,9 +90,11 @@ window.LibraryStore = (function () {
     addCover: async (file, corners) => {
       const src = sheet(await picture(file), 2600), c = corners || await findCorners(src), pic = c ? flatten(src, c) : sheet(await picture(file), 1500);
       const blob = await new Promise((ok, no) => pic.toBlob(b => b ? ok(b) : no(new Error('That photo could not be saved.')), 'image/jpeg', 0.92));
-      const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, blob, { contentType: 'image/jpeg', cacheControl: '31536000' })); await sign(['photo:' + p]);
+      const p = crypto.randomUUID() + '.jpg'; ok(await sb.storage.from('photos').upload(p, blob, { contentType: 'image/jpeg', cacheControl: '31536000' })); await window.Photos.add(sb, p, blob, { flat: .6 }).catch(e => console.warn('Only the original', e)); await sign(['photo:' + p]); soft.delete(p);
       return { cover: 'photo:' + p, corners: c };
     },
+    // Sharpens our own cover photos that have no better copy yet. The originals stay.
+    sharpen: async () => { const ps = [...soft]; soft.clear(); if (!ps.length || s.offline) return false; const r = await window.Photos.all(sb, ps, { flat: .6 }, () => {}, () => false); for (const p of ps) delete late[p]; await sign(ps.map(p => 'photo:' + p)); soft.clear(); return r.done > r.bad; },
     good, online: x => ask({ online: x }, true),
     author: async (name, a) => { if (s.older) return; ok(await sb.from('library_authors').upsert({ name, about: a.about || '', about_from: a.from || '', about_url: a.url || '' })); },
     // Without a place for reviews in the database they stay part of the text, so nothing is lost.
