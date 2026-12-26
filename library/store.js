@@ -13,7 +13,7 @@ window.LibraryStore = (function () {
   // A photo reader from before the fifth photo takes four: the last two then travel side by side in one picture.
   const four = async l => { const im = await Promise.all(l.slice(3, 5).map(async d => createImageBitmap(await (await fetch('data:image/jpeg;base64,' + d)).blob()))), k = Math.min(1, 3000 / (im[0].width + im[1].width)), c = document.createElement('canvas'); c.width = Math.round((im[0].width + im[1].width) * k); c.height = Math.round(Math.max(im[0].height, im[1].height) * k); let x = 0; for (const i of im) { c.getContext('2d').drawImage(i, x, 0, i.width * k, i.height * k); x += i.width * k; } return [...l.slice(0, 3), c.toDataURL('image/jpeg', .88).split(',')[1]]; };
   const row = x => Object.fromEntries(Object.entries(COL).filter(([k]) => x[k] !== undefined && !(s.older && /^summary/.test(k)) && !(s.noReviews && k === 'reviews') && !(s.noTheses && k === 'thesis') && !(s.noGames && k === 'game')).map(([k, c]) => [c, (k === 'shelf' || k === 'owner') && !x[k] ? null : x[k]]));
-  const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : k === 'thesis' || k === 'game' ? {} : '')])), readers: marks[r.id] || {} });
+  const item = (r, marks) => ({ id: r.id, ...Object.fromEntries(Object.entries(COL).map(([k, c]) => [k, r[c] ?? (k === 'loan' ? null : k === 'thesis' || k === 'game' ? {} : '')])), ideas: Array.isArray(r.ideas) ? r.ideas : [], readers: marks[r.id] || {} });
   // Your own cover photos are private, so each needs a link that works for a day.
   const links = {}, late = {}, soft = new Set(); // soft: covers without a sharpened copy yet
   async function sign(covers) {
@@ -62,8 +62,8 @@ window.LibraryStore = (function () {
   }
   const Off = window.Offline;
   const s = {
-    me: null, older: false, noReviews: false, noTheses: false, noGames: false, noQuotes: false, offline: false,
-    saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; s.noGames = x.d.noGames !== false; s.noQuotes = x.d.noQuotes !== false; Object.assign(links, x.links); return x.d; },
+    me: null, older: false, noReviews: false, noTheses: false, noGames: false, noQuotes: false, noIdeas: false, offline: false,
+    saved: async () => { const me = Off.uid(cfg.supabaseUrl), x = me && await Off.get('library'); if (!x || x.me !== me) return null; s.me = me; s.noGames = x.d.noGames !== false; s.noQuotes = x.d.noQuotes !== false; s.noIdeas = x.d.noIdeas !== false; Object.assign(links, x.links); return x.d; },
     session: async () => { const { session } = ok(await sb.auth.getSession()); s.me = session ? session.user.id : null; if (session && window.FamilyApps) window.FamilyApps.sync(sb); return !!session; },
     signIn: async (email, password) => { const r = await sb.auth.signInWithPassword({ email, password }); if (r.error && /invalid login/i.test(r.error.message)) throw new Error('The email or password is not right.'); ok(r); await s.session(); },
     signOut: async () => { await Off.clear(); ok(await sb.auth.signOut({ scope: 'local' })); s.me = null; if (window.FamilyApps) window.FamilyApps.forget(); },
@@ -77,12 +77,13 @@ window.LibraryStore = (function () {
       const [shelves, items, marks, authors, rounds, quotes] = await Promise.all([all('library_shelves', ['sort', 'id']), all('library_items', ['added', 'id']), all('library_marks', ['item_id', 'user_id']), all('library_authors', ['name']).catch(e => { if (e.need) return null; throw e; }), all('library_rounds', ['day', 'id']).catch(e => { if (e.need) return null; throw e; }), all('library_quotes', ['at', 'id']).catch(e => { if (e.need) return null; throw e; })]);
       s.noQuotes = !quotes; // library-highlights.sql has not been run yet
       s.noReviews = items.length > 0 && !('reviews' in items[0]); // library-reviews.sql has not been run yet
+      s.noIdeas = items.length > 0 && !('ideas' in items[0]); // library-key-ideas.sql has not been run yet
       s.noTheses = items.length > 0 && !('thesis' in items[0]); // library-theses.sql has not been run yet
       s.noGames = !rounds || (items.length > 0 && !('game' in items[0])); // library-games.sql has not been run yet
       s.older = !authors; // the database update for summaries and authors has not been run yet
       await sign(items.filter(x => !x.removed_at).map(x => x.cover_url));
       const by = {}; for (const m of marks) (by[m.item_id] ||= {})[m.user_id] = { s: m.status, r: m.stars };
-      return { people: members.map(m => ({ id: m.user_id, name: m.name })), shelves: shelves.filter(x => !x.removed_at).map(x => ({ id: x.id, name: x.name })), books: items.filter(x => !x.removed_at).map(x => item(x, by)), authors: Object.fromEntries((authors || []).map(a => [a.name, { about: a.about, from: a.about_from, url: a.about_url }])), noQuotes: s.noQuotes, quotes: (quotes || []).filter(q => !q.removed_at).map(q => ({ id: q.id, item: q.item_id, text: q.quote, page: q.page, note: q.note, by: q.by_id || '', at: q.at })), rounds: (rounds || []).filter(r => !r.removed_at).map(r => ({ id: r.id, item: r.item_id, unit: r.unit, name: r.name, day: r.day, who: r.who || [], note: r.note, at: r.at })), noGames: s.noGames };
+      return { people: members.map(m => ({ id: m.user_id, name: m.name })), shelves: shelves.filter(x => !x.removed_at).map(x => ({ id: x.id, name: x.name })), books: items.filter(x => !x.removed_at).map(x => item(x, by)), authors: Object.fromEntries((authors || []).map(a => [a.name, { about: a.about, from: a.about_from, url: a.about_url }])), noQuotes: s.noQuotes, noIdeas: s.noIdeas, quotes: (quotes || []).filter(q => !q.removed_at).map(q => ({ id: q.id, item: q.item_id, text: q.quote, page: q.page, note: q.note, by: q.by_id || '', at: q.at })), rounds: (rounds || []).filter(r => !r.removed_at).map(r => ({ id: r.id, item: r.item_id, unit: r.unit, name: r.name, day: r.day, who: r.who || [], note: r.note, at: r.at })), noGames: s.noGames };
     },
     add: async xs => { for (let i = 0; i < xs.length; i += 200) ok(await sb.from('library_items').upsert(xs.slice(i, i + 200).map(x => ({ id: x.id, ...row(x) })))); },
     change: async (id, x) => { if (!ok(await sb.from('library_items').update(row(x)).eq('id', id).select('id')).length) throw new Error('This item is no longer there.'); },
@@ -108,6 +109,8 @@ window.LibraryStore = (function () {
     readThesis: async images => { try { return (await ask({ thesis: images }))[0] || {}; } catch (e) { if (!/cannot be read. Try another/.test(e.message)) throw e; s.oldReader = true; const x = (await ask({ images })).filter(x => x.kind !== 'game'), one = x[0] || {}; for (const y of x) for (const k in y) one[k] ||= y[k]; return one; } },
     addRound: async r => { ok(await sb.from('library_rounds').upsert({ id: r.id, item_id: r.item, unit: r.unit || '', name: r.name, day: r.day, who: r.who, note: r.note || '' })); },
     hideRound: async (id, on) => { ok(await sb.from('library_rounds').update({ removed_at: on ? new Date().toISOString() : null }).eq('id', id)); },
+    writeIdeas: async (images, title) => await ask({ ideas: images, title }),
+    setIdeas: async (id, ideas) => { ok(await sb.from('library_items').update({ ideas }).eq('id', id)); },
     readPage: async images => (await ask({ page: images })).map(p => ({ page: String(p.page || ''), text: String(p.text || ''), marked: Array.isArray(p.marked) ? p.marked.map(String) : [] })),
     addQuote: async q => { ok(await sb.from('library_quotes').upsert({ id: q.id, item_id: q.item, quote: q.text, page: q.page || '', note: q.note || '', by_id: s.me })); },
     changeQuote: async q => { ok(await sb.from('library_quotes').update({ quote: q.text, page: q.page || '', note: q.note || '' }).eq('id', q.id)); },
