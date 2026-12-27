@@ -200,7 +200,7 @@
     const at = new Date(saved.finished_at), days = Math.floor((Date.now() - at) / 864e5), when = iso(at) === today() ? 'today at ' + at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     return days >= 3 ? [`No backup since ${when}. Look at the family-backup repository in GitHub, under Actions.`, true] : saved.note ? [`Backup made ${when}, but please look: ${saved.note}.`, true] : [`Last backup ${when}`, false];
   }
-  const NAMES = { recipes: 'Recipes', library: 'Library', labels: 'Labels', ledger: 'Ledger', office: 'Office', shower: 'Shower', closet: 'Closet', bedroom: 'Bedroom', attic: 'Attic', shed: 'Shed' }, title = a => String(a.name).replace('Home label printer', 'Our Labels').replace(/^Business cost.*ledger$/i, 'BTW ledger');
+  const NAMES = { recipes: 'Recipes', library: 'Library', labels: 'Labels', ledger: 'Ledger', office: 'Office', shower: 'Shower', closet: 'Closet', bedroom: 'Bedroom', attic: 'Attic', shed: 'Shed', kitchen: 'Kitchen' }, title = a => String(a.name).replace('Home label printer', 'Our Labels').replace(/^Business cost.*ledger$/i, 'BTW ledger');
   const gem = a => NAMES[a.id] ? `<img class="gem" src="${LOOK}gold-${a.id}.png?v=a80410" alt="">` : `<span class="gem no" aria-hidden="true">${h([...title(a)][0] || '?')}</span>`, out = a => /^https/.test(a.url) ? ' target="_blank" rel="noopener"' : '';
   function draw() {
     const cs = covers(), as = menu.apps.filter(a => good(a.url)), y = scrollY, seeking = !!$('#seek'), warn = `${backup()[1] ? `<p class="warn">${h(backup()[0])}</p>` : ''}${failed.length ? `<p class="warn" role="alert">${failed.join(' and ')} could not be loaded. Check your connection.</p>` : ''}`;
