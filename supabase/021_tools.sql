@@ -160,5 +160,24 @@ insert into public.tool_needs (id, name, kind, per, unit, note, price, url, answ
   ('717accd0-d16b-5f8b-9902-696e201ba560', 'Foam tape', 'supply', '{"4be41a75-4744-5999-8ae6-7b4bfdde5b9a": 1}', 'roll', 'Under the frame of the new wall', 0, '', 'no', '[]', 72),
   ('0989d43e-7068-5376-900a-5d9cb4f25078', 'Corner strip, seam tape and filler', 'supply', '{"4be41a75-4744-5999-8ae6-7b4bfdde5b9a": 1}', 'set', 'The new wall', 0, '', 'no', '[]', 73)
 on conflict (id) do nothing;
+-- A second shop for a thing, next to the first one. For now Hornbach, prices of 27 December 2026 for all of it together (0: not known).
+alter table public.tool_needs add column if not exists alt_url text not null default '' check (alt_url = '' or alt_url ~ '^https://[^\s"<>]+$' and length(alt_url) <= 500);
+alter table public.tool_needs add column if not exists alt_price numeric(9, 2) not null default 0 check (alt_price >= 0);
+update public.tool_needs n set alt_url = v.url, alt_price = v.price from (values
+  ('d66a73a7-bb7a-53b1-8686-915473ff84f1'::uuid, 'https://www.hornbach.nl/p/bison-sanitair-siliconenkit-transparant-300-ml/4149941/', 8.75),
+  ('9fdabb90-3bbd-5690-96e6-f79ec9e84fe3'::uuid, 'https://www.hornbach.nl/c/machines-gereedschap-werkplaats/handgereedschap/kitpistolen-toebehoren/S22736/f/Merk=Bison', 2.29),
+  ('117b37ab-a346-5937-baba-dd07097ec30c'::uuid, 'https://www.hornbach.nl/p/werkzeyt-tegel-reparatieset-excl-batterijen/10421423/', 22.95),
+  ('1f078ed1-52fd-5d95-9c77-48023f18fca3'::uuid, 'https://www.hornbach.nl/p/precit-kitpistool-metaal/10648695/', 4.95),
+  ('191b1010-f486-52a3-8ef3-8504e68b016e'::uuid, 'https://www.hornbach.nl/p/heco-topix-plus-universele-schroef-4-0x16-mm-platverzonken-kop-met-freesholtes-torx-t20-voldraad-blauw-verzinkt-1000-stuks/10434540/', 22.15),
+  ('2eb11905-5e07-52b1-a2ac-8998da4a2e47'::uuid, 'https://www.hornbach.nl/p/dresselhaus-jd-spaanplaatschroef-verzonken-kop-4x50-mm-torx-galv-verzinkt-geel-gechromateerd-200-stuks/7817935/', 14.7),
+  ('244127fd-ec74-5156-8dfb-6c036eedd60b'::uuid, 'https://www.hornbach.nl/p/hettich-stoelhoek-30x30x15-mm-verzinkt-20-stuks/6827593/', 57.0),
+  ('1d71364c-4fad-5c6e-a7de-4f2289b70c44'::uuid, 'https://www.hornbach.nl/p/konsta-vuren-balk-geschaafd-44-x-69-x-ca-2700-mm/5185889/', 63.05),
+  ('c81a0fdb-9737-5398-8244-cc4cae4a1797'::uuid, 'https://www.hornbach.nl/p/siniat-gipswandplaat-afgeschuinde-kant-2600-x-1200-x-12-5-mm/8415061/', 70.5),
+  ('e95f1ebc-1334-531a-8db2-5d9dda09b165'::uuid, 'https://www.hornbach.nl/p/constructieplaat-osb-iii-2-zijdige-tong-groef-2440x1220x18-mm/6800343/', 74.85),
+  ('b6926a05-5469-5eae-9c6a-8058de8598cb'::uuid, 'https://www.hornbach.nl/shop/HETTICH-Ladegeleider-kogellager-geheel-uittrekbaar-410-mm-metaal-verzinkt-1-paar/3818574/artikel.html', 0),
+  ('e750dd71-ce46-5cac-9820-2b0855f42923'::uuid, 'https://www.hornbach.nl/c/bouwstoffen-hout-ramen-deuren/meubelbouw-kasten/kantenband/S9356/', 3.99),
+  ('934083aa-7f20-5a5a-b8d6-8cc1d1f6c169'::uuid, 'https://www.hornbach.nl/p/buildify-20-h-40-h-rail-240-cm/10572293/', 16.45),
+  ('f1d8f4b0-0c3c-52ab-9123-1fd412156ce4'::uuid, 'https://www.hornbach.nl/p/buildify-40-h-wielset-voor-hangend-systeem/10572306/', 19.25)
+) as v (id, url, price) where n.id = v.id and n.alt_url = '';
 notify pgrst, 'reload schema';
 select 'Ready' as result;
