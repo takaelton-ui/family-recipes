@@ -38,6 +38,16 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - Deploy `supabase/functions/library` as a function named `library`, with JWT verification on. It reads titles from photos with the same `GEMINI_API_KEY`.
 - Book details, covers, summaries and authors come from Open Library and Wikipedia, straight from the browser.
 
+### Tools and accessories
+
+`library/tools.js` holds the Tools part: what is at home, where it lies, and what the projects still need.
+
+- `supabase/021_tools.sql` adds `tool_places` (main places with places inside, such as a shelf or the toolbox), `tool_items`, `tool_projects` and `tool_needs`, with the first places and the lists for the office, the shower and the closet. It can be run again safely.
+- The function `library` reads tools from photos (`tools`) and works out what a job needs (`job`).
+- `tool_items.stock` is a list of `{"p": place, "n": how many}`, so one thing can lie in two places.
+- `tool_places.climate` of a main place decides the advice about where things should live: `dry`, `damp`, or `swings` (hot in summer, cold in winter). `tool_places.plan` holds how to arrange a place.
+- Links: `/family-recipes/library/?tool=<id>` and `?place=<id>`, used in the QR codes on labels.
+
 `apps.js` is the "Our apps" page that every family app shows. Add an app to the list there and it appears everywhere.
 
 ## Who sees which app

@@ -12,13 +12,13 @@ const I = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const ico = {
   back: I('<path d="M20 12H4m7-7-7 7 7 7"/>'), plus: I('<path d="M12 5v14M5 12h14"/>'), gear: I('<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/>'),
   find: I('<circle cx="11" cy="11" r="6.500"/><path d="m16 16 5 5"/>'), shelf: I('<path d="M3 20h18M5 20V5h4v15M9 8h4v12m1.500 0L18 6.500l3 .8L18.500 20"/>'),
-  lent: I('<path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/>'), wish: I('<path d="M6 3h12v18l-6-5-6 5z"/>'), cam: I('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.500"/>'),
+  lent: I('<path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/>'), wish: I('<path d="M6 3h12v18l-6-5-6 5z"/>'), bag: I('<path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/>'), cam: I('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.500"/>'),
   star: I('<path d="m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/>')
 };
 const GENRES = ['Fiction','Children','Biography','History','Religion','Business','Personal growth','Science and technology','Health','Cooking','Travel','Arts','Language','Reference','Other'];
 const isGame = b => b?.kind === 'game';
 const isThesis = b => b?.kind === 'thesis', noun = b => isGame(b) ? 'game' : isThesis(b) ? 'thesis' : 'book';
-const NAMES = {book: 'Books', game: 'Games', thesis: 'PhD theses'};
+const NAMES = {book: 'Books', game: 'Games', tool: 'Tools', thesis: 'PhD theses'};
 const KINDS = [['book', 'Book'], ['game', 'Game'], ['thesis', 'PhD thesis']];
 const inKind = b => (b.kind || 'book') === ui.kind;
 const count = (n, k = ui.kind) => k === 'thesis' ? `${n} ${n === 1 ? 'thesis' : 'theses'}` : `${n} ${k === 'game' ? 'game' : 'book'}${n === 1 ? '' : 's'}`;
@@ -33,7 +33,7 @@ const hash = s => { let n = 7; for (const c of String(s)) n = (n * 31 + c.codePo
 const cloth = b => { const [c, k] = CLOTH[hash(words(b.series || b.title)) % CLOTH.length], n = hash(words(b.title) + 'x'); return `--c:${c};--k:${k};--sf:${n % 2 ? '&quot;Bodoni Moda&quot;,serif' : '&quot;Figtree&quot;,sans-serif'}`; };
 const size = b => { const n = hash(words(b.title) + 'size'), long = b.title.length > 17; return `--w:${long ? 50 + n % 9 : 32 + n % 13}px;--t:${(long ? 172 : 150) + (n >> 5) % 32}px`; };
 
-let ready = false, dead = '', Q = null, K = null, G = null;                     // G: games inside a box, pieces and scores (games.js)
+let ready = false, dead = '', Q = null, K = null, G = null, TL = null;                     // G: games inside a box, pieces and scores (games.js)
 let books = [], home = {people: [], shelves: []}, all = false, busy = null, lending = false;
 let ui = {kind: 'book', tab: 'library', q: '', look: 'spines', group: 'shelf', open: false, f: {}};
 try { const l = localStorage.getItem('library-look'); if (['spines', 'covers', 'list'].includes(l)) ui.look = l; } catch { /* no storage */ }
@@ -111,17 +111,20 @@ const groupBy = () => (GROUPS[ui.kind] || []).some(g => g[0] === ui.group) ? ui.
 function results() {
   const el = $('#results'); if (!el) return;
   const fl = $('.flow'); if (fl) { const hide = !!ui.q || document.activeElement?.id === 'q' && fl.hidden; fl.hidden = hide; $('.top').classList.toggle('led', !hide); }
+  if (ui.tab === 'library' && ui.kind === 'tool') { const c = $('#count'); if (c) c.textContent = ready ? TL.count() : dead || 'Opening the library…'; el.innerHTML = ready ? TL.results(ui.q) : ''; return; }
   const lib = ui.tab === 'library', own = books.filter(b => !b.want && (!lib || inKind(b))), wish = books.filter(b => b.want), lent = own.filter(b => b.loan);
-  const c = $('#count'); if (c) c.textContent = !ready ? (dead || 'Opening the library…') : ui.tab === 'wish' ? `${wish.length} on the wish list` : ui.tab === 'lent' ? `${lent.length} lent out` : `${count(own.length)}${lent.length ? `, ${lent.length} lent out` : ''}`;
+  const c = $('#count'); if (c) c.textContent = !ready ? (dead || 'Opening the library…') : ui.tab === 'wish' ? `${wish.length} on the wish list` : ui.tab === 'lent' ? `${lent.length + TL.lent().length} lent out` : `${count(own.length)}${lent.length ? `, ${lent.length} lent out` : ''}`;
   if (!ready) { el.innerHTML = ''; return; }
   if (ui.tab === 'library' && !own.length) {
     el.innerHTML = `<div class="empty"><div class="case" aria-hidden="true">${[[34,150,0],[46,176,1],[30,140,3],[40,164,2],[52,172,6],[32,146,4]].map(([w, t, i]) => `<div class="slot"><span class="spine" style="--w:${w}px;--t:${t}px;--c:${CLOTH[i][0]};--k:${CLOTH[i][1]}"></span></div>`).join('')}</div><h2>${ui.kind === 'game' ? 'Bring out the games' : ui.kind === 'thesis' ? 'Add your first thesis' : 'Fill your first shelf'}</h2><p>${ui.kind === 'thesis' ? 'Photograph the front and the page with the DOI or ISBN. The app looks up the abstract, the supervisors and the full text.' : ui.kind === 'game' ? 'Photograph the stack of boxes and the names are read from the sides. Then you can pick one by players and time.' : 'Photograph one shelf at a time and the titles are read from the spines. You check the list before anything is saved.'}</p><button class="btn" data-a="add">${ico.cam}Add ${ui.kind === 'thesis' ? 'a thesis' : ui.kind + 's'}</button></div>`; return;
   }
   let list = (ui.tab === 'wish' ? wish : ui.tab === 'lent' ? lent : own).filter(match).sort(ui.tab === 'lent' ? (a, b) => (a.loan.due || '9').localeCompare(b.loan.due || '9') : order);
+  const gone = ui.tab === 'lent' ? TL.lent().filter(x => words(ui.q).split(' ').every(w => words(x.name + ' ' + x.loan.to).includes(w))).map(TL.loanLine).join('') : '';
+  if (!list.length && gone) { el.innerHTML = `<div>${gone}</div>`; return; }
   if (!list.length) { el.innerHTML = `<p class="soft">${ui.q || Object.values(ui.f).some(Boolean) ? 'Nothing matches. ' + (lib && ui.q && wish.some(match) ? 'There is a match on the wish list.' : lib && ui.q && books.some(b => !b.want && !inKind(b) && match(b)) ? `There is a match under ${NAMES[books.find(b => !b.want && !inKind(b) && match(b)).kind || 'book']}.` : 'Try fewer words or clear the filters.') : ui.tab === 'wish' ? 'Nothing here yet. Add a book or game and tick “Put on the wish list”.' : 'Everything is at home. To lend a book or game, open it and choose “Lend”.'}</p>`; return; }
   const total = list.length, cap = 300; if (!all) list = list.slice(0, cap);
   let html;
-  if (ui.tab !== 'library') html = `<div>${list.map(line).join('')}</div>`;
+  if (ui.tab !== 'library') html = `<div>${list.map(line).join('')}${gone}</div>`;
   else {
     const by = groupBy(), key = b => by === 'uni' ? b.thesis?.uni || 'No university yet' : by === 'field' ? b.thesis?.field || 'No field yet' : by === 'year' ? b.year || 'No year yet' : by === 'shelf' ? shelfName(b.shelf) || 'No shelf yet' : by === 'author' ? (fold(last(b.authors))[0] || '?').toUpperCase() : b[by] || (by === 'genre' ? 'No genre yet' : 'No language yet');
     const m = new Map(); if (by === 'shelf') shelves().forEach(s => m.set(s.name, [])); 
@@ -152,15 +155,15 @@ function flowStart() {
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) flow.t = setInterval(() => { if (!el.isConnected) return clearInterval(flow.t); if (!flow.held && !document.hidden && scrollY < 200 && !document.querySelector('family-apps')) flowGo(flow.i + 1); }, 4500);
 }
 function drawHome() {
-  const n = Object.values(ui.f).filter(Boolean).length, lib = ui.tab === 'library'; flow.xs = lib && ready ? flowBooks() : []; const led = flow.xs.length > 2;
+  const n = Object.values(ui.f).filter(Boolean).length, lib = ui.tab === 'library'; flow.xs = lib && ready ? flowBooks() : []; const tl = lib && ui.kind === 'tool', led = !tl && flow.xs.length > 2;
   const sel = (id, k, t, o) => `<label class="f">${t}<select id="${id}" data-f="${k}">${opts(o, ui.f[k], 'Any')}</select></label>`;
-  app.innerHTML = `<header class="top${led ? ' led' : ''}"><div class="wrap"><div class="row line">${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${LINES}</button>` : '<span></span>'}<button class="icon" data-a="settings" aria-label="Shelves and settings">${ico.gear}</button></div><h1>${lib ? 'Our Library' : ui.tab === 'lent' ? 'Lent Out' : 'Wish List'}</h1></div>
+  app.innerHTML = `<header class="top${led ? ' led' : tl ? ' led tled' : ''}"><div class="wrap"><div class="row line">${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${LINES}</button>` : '<span></span>'}<button class="icon" data-a="settings" aria-label="Shelves and settings">${ico.gear}</button></div><h1>${lib ? 'Our Library' : ui.tab === 'lent' ? 'Lent Out' : 'Wish List'}</h1></div>${tl ? TL.hero() : ''}
   ${led ? `<div class="flow" role="group" aria-label="Covers from our shelves"><div class="stage">${flow.xs.map((b, k) => `<button class="cf" data-k="${k}" aria-label="${h(b.title)}">${pic(b).replace(' loading="lazy"', ' draggable="false"')}</button>`).join('')}</div><div class="cfrow"><button class="icon" data-a="flow" data-d="-1" aria-label="Previous cover">${I('<path d="M15 4.500 7.500 12l7.500 7.500"/>')}</button><div id="cfname" aria-live="off"></div><button class="icon" data-a="flow" data-d="1" aria-label="Next cover">${I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button></div></div>` : ''}
   <div class="wrap">${lib ? `<div class="kinds">${Object.entries(NAMES).map(([k, t]) => `<button data-a="kind" data-v="${k}" aria-pressed="${ui.kind === k}">${t}</button>`).join('')}</div>` : ''}
-  <div class="search">${ico.find}<input id="q" type="search" value="${h(ui.q)}" placeholder="${lib && ui.kind === 'game' ? 'Game or shelf…' : lib && ui.kind === 'thesis' ? 'Title, author, topic…' : 'Title, author, shelf…'}" aria-label="Search the library" autocomplete="off"></div><p id="count" role="status"></p></div></header>
-  <main class="wrap">${lib && ready && partial().length ? `<button class="tofix" data-a="missing"><span><b>${partial().length}</b> incomplete</span><span class="soft">${ui.kind === 'game' ? 'Cover, players, time…' : 'Cover, pages, year…'}</span>${I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button>` : ''}${lib ? `<div class="tools"><button data-a="look" data-v="spines" aria-pressed="${ui.look === 'spines'}">Shelves</button><button data-a="look" data-v="covers" aria-pressed="${ui.look === 'covers'}">Covers</button><button data-a="look" data-v="list" aria-pressed="${ui.look === 'list'}">List</button>${ui.kind === 'game' ? '' : `<select id="group" aria-label="Group by">${opts(GROUPS[ui.kind], groupBy())}</select><button data-a="filters" aria-expanded="${ui.open}" aria-pressed="${n > 0}">Filter${n ? ` (${n})` : ''}</button>`}${n ? '<button data-a="clear">Clear</button>' : ''}</div>
+  <div class="search">${ico.find}<input id="q" type="search" value="${h(ui.q)}" placeholder="${tl ? 'Drill, 4 x 16, attic…' : lib && ui.kind === 'game' ? 'Game or shelf…' : lib && ui.kind === 'thesis' ? 'Title, author, topic…' : 'Title, author, shelf…'}" aria-label="Search the library" autocomplete="off"></div><p id="count" role="status"></p></div></header>
+  <main class="wrap">${tl ? '' : lib && ready && partial().length ? `<button class="tofix" data-a="missing"><span><b>${partial().length}</b> incomplete</span><span class="soft">${ui.kind === 'game' ? 'Cover, players, time…' : 'Cover, pages, year…'}</span>${I('<path d="M9 4.500 16.500 12 9 19.500"/>')}</button>` : ''}${lib && !tl ? `<div class="tools"><button data-a="look" data-v="spines" aria-pressed="${ui.look === 'spines'}">Shelves</button><button data-a="look" data-v="covers" aria-pressed="${ui.look === 'covers'}">Covers</button><button data-a="look" data-v="list" aria-pressed="${ui.look === 'list'}">List</button>${ui.kind === 'game' ? '' : `<select id="group" aria-label="Group by">${opts(GROUPS[ui.kind], groupBy())}</select><button data-a="filters" aria-expanded="${ui.open}" aria-pressed="${n > 0}">Filter${n ? ` (${n})` : ''}</button>`}${n ? '<button data-a="clear">Clear</button>' : ''}</div>
   ${lib && ready && ui.kind !== 'game' ? Q.strip() : ''}${ui.kind === 'game' && ready ? G.strip() : ''}${ui.kind === 'game' ? `<div class="filters">${sel('g1', 'players', 'Players', [1, 2, 3, 4, 5, 6, 7, 8, 10].map(x => [String(x), x === 1 ? '1 player' : x + ' players']))}${sel('g2', 'time', 'Time', [['20', 'Up to 20 min'], ['45', 'Up to 45 min'], ['60', 'Up to 1 hour'], ['120', 'Up to 2 hours']])}${sel('g3', 'age', 'Youngest player', [4, 6, 8, 10, 12, 14].map(x => [String(x), 'Age ' + x]))}${G.filters(ui.f)}</div>` : ui.open ? `<div class="filters">${sel('f1', 'read', 'Reading', people().flatMap(p => [['reading:' + p.id, p.name + ' is reading'], ['read:' + p.id, p.name + ' has read'], ['un:' + p.id, p.name + ' has not read']]))}${ui.kind === 'thesis' ? sel('f2', 'uni', 'University', [...new Set(books.filter(isThesis).map(b => b.thesis?.uni).filter(Boolean))].sort()) : sel('f2', 'genre', 'Genre', uniq('genre'))}${sel('f3', 'language', 'Language', uniq('language'))}${sel('f4', 'owner', 'Belongs to', people().map(p => [p.id, p.name]))}</div>` : ''}` : ''}<div id="results"></div></main>
-  <nav class="tabs"><div>${[['library','Library','shelf'],['lent','Lent out','lent'],['wish','Wish list','wish']].map(([k, t, i]) => `<button data-a="tab" data-v="${k}"${ui.tab === k ? ' aria-current="page"' : ''}>${ico[i]}${t}</button>`).join('')}<button class="fab" data-a="add">${ico.plus}Add</button></div></nav>`;
+  <nav class="tabs"><div>${[['library','Library','shelf'],['lent','Lent out','lent'],tl ? ['wish','To buy','bag','toolbuy'] : ['wish','Wish list','wish']].map(([k, t, i, a]) => `<button data-a="${a || 'tab'}" data-v="${k}"${ui.tab === k ? ' aria-current="page"' : ''}>${ico[i]}${t}</button>`).join('')}<button class="fab" data-a="add">${ico.plus}Add</button></div></nav>`;
   results(); flowStart();
 }
 
@@ -487,7 +490,7 @@ function drawMissing() {
   const own = books.filter(b => !b.want && inKind(b)), l = partial(), P = PARTS[ui.kind], n = Object.fromEntries(P.map(([k]) => [k, l.filter(b => holes(b).includes(k)).length])); if (miss.f && !n[miss.f]) miss.f = '';
   const show = l.filter(b => !miss.f || holes(b).includes(miss.f)).sort((a, b) => holes(b).length - holes(a).length || order(a, b)), name = k => P.find(p => p[0] === k)[1], open = gaps().filter(b => inKind(b) && findable(b)).length;
   const how = {cover: 'Open one and tap Photo of the front.', shelf: ''}[miss.f] ?? 'Open one and tap Edit to type it in, or take a photo.';
-  app.innerHTML = bar('What is missing') + `<main class="page miss"><div class="kinds">${Object.entries(NAMES).map(([k, t]) => `<button data-a="misskind" data-v="${k}" aria-pressed="${ui.kind === k}">${t}</button>`).join('')}</div>
+  app.innerHTML = bar('What is missing') + `<main class="page miss"><div class="kinds">${Object.entries(NAMES).filter(x => x[0] !== 'tool').map(([k, t]) => `<button data-a="misskind" data-v="${k}" aria-pressed="${ui.kind === k}">${t}</button>`).join('')}</div>
   <p role="status">${!own.length ? 'Nothing here yet.' : l.length ? `${l.length} of ${count(own.length)} ${l.length === 1 ? 'has' : 'have'} something missing. Choose what you want to fill in.` : 'Nothing is missing. Well done!'}</p>
   ${l.length ? `<div class="chips"><button data-a="missing" data-f="" aria-pressed="${!miss.f}">Anything <b>${l.length}</b></button>${P.filter(([k]) => n[k]).map(([k, t]) => `<button data-a="missing" data-f="${k}" aria-pressed="${miss.f === k}">No ${t} <b>${n[k]}</b></button>`).join('')}</div>
   ${hunt ? `<div class="panel"><p role="status" id="hunt">${h(hunt.t)}</p><button class="btn second" data-a="nohunt">Stop</button></div>` : ui.kind !== 'game' && miss.f !== 'shelf' ? open ? `<button class="btn" data-a="hunt">${ico.find}Look online for ${open === 1 ? 'the missing details' : `all ${open} at once`}</button>` : `<p class="soft">These were already looked up online on this device. ${how}</p>` : how ? `<p class="soft">${how}</p>` : ''}
@@ -573,14 +576,14 @@ async function csv() {
 /* ---- moving around ---- */
 function draw() {
   const t = top(); if (!t) return drawHome();
-  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else if (t.v === 'tray') drawTray(); else if ((G.views[t.v] || Q.views[t.v] || K.views[t.v]) && (app.innerHTML = (G.views[t.v] || Q.views[t.v] || K.views[t.v])(t))) { /* drawn */ } else { stack = []; drawHome(); }
+  if (t.v === 'book') drawBook(t.id); else if (t.v === 'edit' && draft) drawEdit(); else if (t.v === 'corners') drawCorners(t.id); else if (t.v === 'add') drawAdd(); else if (t.v === 'review' && picks) drawReview(); else if (t.v === 'settings') drawSettings(); else if (t.v === 'shelf') drawShelf(t.id); else if (t.v === 'place' && place) drawPlace(); else if (t.v === 'missing') drawMissing(); else if (t.v === 'tray') drawTray(); else if ((G.views[t.v] || Q.views[t.v] || K.views[t.v]) && (app.innerHTML = (G.views[t.v] || Q.views[t.v] || K.views[t.v])(t))) { /* drawn */ } else if (TL.views[t.v]) app.innerHTML = TL.views[t.v](t); else { stack = []; drawHome(); }
 }
 document.addEventListener('input', e => { if (e.target.id === 'placeq' && place) { place.q = e.target.value; placeRows(); } });
 document.addEventListener('focusout', e => { if (e.target.id === 'q' && !ui.q) setTimeout(() => { if (!top()) results(); }, 250); });
 let homeY = 0;
 const go = s => { if (!stack.length) homeY = scrollY; lending = false; stack.push(s); draw(); scrollTo(0, 0); };
 let homeward = false;                                        // opened from the family home page, so Back goes there again
-const back = () => { if (homeward && stack.length === 1) { location.href = '/family-recipes/home/'; return; } const t = stack.pop(); lending = false; if (t?.v === 'edit') { draft = null; } if (t?.v === 'review') picks = null; if (t?.v === 'hl') Q.drop(); K.leave(t?.v); draw(); scrollTo(0, top()?.v === 'missing' ? miss.y : stack.length ? 0 : homeY); };
+const back = () => { if (homeward && stack.length === 1) { location.href = '/family-recipes/home/'; return; } const t = stack.pop(); lending = false; if (t?.v === 'edit') { draft = null; } if (t?.v === 'review') picks = null; if (t?.v === 'hl') Q.drop(); K.leave(t?.v); TL.leave(t?.v); draw(); scrollTo(0, top()?.v === 'missing' ? miss.y : stack.length ? 0 : homeY); };
 function askShelf(sel, set) {                                 // "New shelf…" turns the list into a field
   const box = document.createElement('div'); box.className = 'row'; box.innerHTML = '<input id="quick" placeholder="Name of the shelf" aria-label="Name of the new shelf" maxlength="60"><button type="button" class="link">Add</button>'; sel.replaceWith(box);
   const inp = $('input', box), done = async () => { const name = clean(inp.value, 60); let id = ''; if (name) { const had = shelves().find(s => fold(s.name) === fold(name)); id = had?.id || newId(); if (!had && !await save(() => S.shelf({id, name, sort: shelves().length}))) return; } set(id); sel.innerHTML = shelfOpts(id); box.replaceWith(sel); };
@@ -589,15 +592,16 @@ function askShelf(sel, set) {                                 // "New shelf…" 
 G = window.LibraryGames({S, h, opts, ico, I, bar, clean, fold, words, day, today, newId, people, nameOf, byId, toast, save, patch, top, go, back, draw, pages, books: () => books, rounds: () => home.rounds || []});
 Q = window.LibraryQuotes({S, h, ico, I, bar, clean, words, day, newId, nameOf, byId, toast, save, top, go, back, draw, pages, quotes: () => home.quotes || []});
 K = window.LibraryIdeas({S, h, ico, I, bar, clean, today, newId, byId, toast, save, top, go, back, draw, pages});
+TL = window.LibraryTools({S, h, opts, ico, I, bar, clean, words, day, today, newId, toast, save, top, go, back, draw, pages, tools: () => home.tools, results: () => results(), refresh: () => refresh(), home: () => { stack = []; ui.tab = 'library'; ui.kind = 'tool'; ui.q = ''; draw(); scrollTo(0, 0); }});
 const does = {
-  back, flow: d => flowGo(flow.i + +d.d, true), guide, add: () => go({v: 'add'}), settings: () => go({v: 'settings'}), book: d => go({v: 'book', id: d.id}), all: () => { all = true; results(); },
+  back, flow: d => flowGo(flow.i + +d.d, true), guide, add: () => ui.kind === 'tool' && ui.tab === 'library' ? TL.acts.tooladd({}) : go({v: 'add'}), settings: () => go({v: 'settings'}), book: d => go({v: 'book', id: d.id}), all: () => { all = true; results(); },
   tab: d => { ui.tab = d.v; all = false; drawHome(); scrollTo(0, 0); }, look: d => { ui.look = d.v; try { localStorage.setItem('library-look', d.v); } catch { /* no storage */ } drawHome(); }, filters: () => { ui.open = !ui.open; drawHome(); }, clear: () => { ui.f = {}; drawHome(); },
   kind: d => { ui.kind = d.v; ui.f = {}; all = false; drawHome(); }, apps: () => FamilyApps.open('library'), hunt: findCovers, nohunt: async () => { hunt = null; await refresh(); huntShow(); }, signout: async () => { await S.signOut().catch(() => {}); location.reload(); },
   played: async () => { const b = byId(top().id), old = b.played || []; if (old.includes(today())) { toast('Already noted for today.'); return; } if (await patch(b.id, {played: [...old, today()].slice(-200)})) toast('Noted. Have fun!', 'Undo', () => patch(b.id, {played: old})); },
   corners: () => go({v: 'corners', id: top().id}),
   usecorners: () => { const {id, c} = crop, st = shots[id]; crop = null; back(); say(id, 'front', 'Saving the cover…'); (async () => { try { const x = await S.addCover(st.file, c); st.corners = c; await S.change(id, {cover: x.cover}); say(id, 'front', 'Cover saved.'); await refresh(); } catch (e) { say(id, 'front', 'Not saved. ' + e.message); } })(); },
   one: async (d, el) => { const id = top().id; el.disabled = true; el.textContent = 'Looking online…'; let m; try { const got = await enrich(byId(id)); await refresh(); m = got.length ? `Found: ${got.join(', ')}` : got.why || 'Nothing more was found online.'; } catch (e) { m = e.message; } if (top()?.v === 'book' && top().id === id) drawBook(id); toast(m); },
-  ...G.acts, ...Q.acts, ...K.acts, hand: () => { draft = blank(); go({v: 'edit'}); }, shoot: d => { aim = {id: top().id, side: d.side}; picker.click(); },
+  ...G.acts, ...Q.acts, ...K.acts, ...TL.acts, hand: () => { draft = blank(); go({v: 'edit'}); }, shoot: d => { aim = {id: top().id, side: d.side}; picker.click(); },
   edit: () => { const b = byId(top().id); draft = {...blank(), ...body(b), id: b.id, was: b.summary, wasR: b.reviews}; go({v: 'edit'}); }, stop: () => { if (busy) busy.job.stopped = true; busy = null; redrawAdd(); },
   lend: () => { lending = true; draw(); $('#l-to').focus(); },
   returned: async () => { const b = byId(top().id); if (await patch(b.id, {loan: null, loans: [...(b.loans || []), {to: b.loan.to, since: b.loan.since, back: today()}].slice(-50)})) toast('Welcome back on the shelf'); },
@@ -669,7 +673,7 @@ document.addEventListener('change', async e => {
   else if (d.s) { const name = clean(t.value, 60); if (!name) { t.value = shelfName(d.s); return; } if (await save(() => S.shelf({id: d.s, name, sort: shelves().findIndex(s => s.id === d.s)}))) toast('Shelf renamed'); }
 });
 document.addEventListener('submit', async e => {
-  e.preventDefault(); const id = e.target.id; G.submit(id); Q.submit(id); K.submit(id);
+  e.preventDefault(); const id = e.target.id; G.submit(id); Q.submit(id); K.submit(id); TL.submit(id, e.target);
   if (id === 'login') { const b = $('.btn', e.target); b.disabled = true; try { await S.signIn($('#email').value.trim(), $('#password').value); $('#toast').hidden = true; await enter(); } catch (x) { b.disabled = false; toast(x.message); } }
   if (id === 'typed') typed($('#paste').value);
   if (id === 'review') savePicks();
@@ -691,22 +695,22 @@ document.addEventListener('submit', async e => {
 });
 
 /* ---- start ---- */
-function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) { const y = scrollY, typing = $('#piecename')?.value; drawBook(t.id); if (typing) $('#piecename').value = typing; if (scrollY !== y) scrollTo(0, y); } else if (G.live.includes(t.v) || Q.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
+function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) { const y = scrollY, typing = $('#piecename')?.value; drawBook(t.id); if (typing) $('#piecename').value = typing; if (scrollY !== y) scrollTo(0, y); } else if (G.live.includes(t.v) || Q.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (TL.live.includes(t.v)) { if (TL.typing()) return; const y = scrollY; draw(); scrollTo(0, y); } else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
 let turn = 0;
 async function refresh() {
   const n = ++turn; let d; try { d = await S.load(); } catch (e) { if (!ready) throw e; return; }
   if (n !== turn) return;                                     // a newer answer is on its way
-  books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || [], quotes: d.quotes || []}; ready = true; changed();
+  books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || [], quotes: d.quotes || [], tools: d.tools || null}; ready = true; changed();
   if (!thesesRan) { thesesRan = true; const l = books.filter(b => isThesis(b) && thin(b) && !tried.has(b.id)).map(b => b.id); if (l.length) setTimeout(() => later(l), 1500); }
   if (!yearsRan) setTimeout(() => fillYears().catch(e => console.warn(e)), 3000);
   if (!sharp) { sharp = true; S.sharpen().then(ok => { if (ok) changed(); }).catch(e => console.warn(e)); }
 }
 let sharp = false;
 const door = inner => { app.innerHTML = `<header class="top"><div class="wrap row" style="display:flex"><h1>Our Library</h1>${window.FamilyApps ? `<button class="icon" data-a="apps" aria-label="Our apps">${LINES}</button>` : ''}</div></header><main class="page">${inner}</main>`; };
-// Links from the family home page and from shelf labels: ?item=<id> or ?shelf=<id>
-let wanted = null; try { const p = new URLSearchParams(location.search), id = p.get('item') || p.get('shelf') || ''; if (/^[\w-]{1,60}$/.test(id)) { wanted = {v: p.has('item') ? 'book' : 'shelf', id, from: p.get('from') === 'home', at: ['highlights', 'ideas'].includes(p.get('at')) ? p.get('at') : ''}; history.replaceState(null, '', location.pathname); }
+// Links from the family home page and from labels: ?item=<id>, ?shelf=<id>, ?tool=<id> or ?place=<id>
+let wanted = null; try { const p = new URLSearchParams(location.search), id = p.get('item') || p.get('shelf') || p.get('tool') || p.get('place') || ''; if (/^[\w-]{1,60}$/.test(id)) { wanted = {v: p.has('item') ? 'book' : p.has('tool') ? 'tool' : p.has('place') ? 'toolplace' : 'shelf', id, from: p.get('from') === 'home', at: ['highlights', 'ideas'].includes(p.get('at')) ? p.get('at') : ''}; history.replaceState(null, '', location.pathname); }
   else if (p.has('highlights')) { wanted = {v: 'quotes', from: p.get('from') === 'home'}; history.replaceState(null, '', location.pathname); } } catch { /* a normal start */ }
-const fill = d => { books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || [], quotes: d.quotes || []}; ready = true; };
+const fill = d => { books = d.books; home = {people: d.people, shelves: d.shelves, authors: d.authors, rounds: d.rounds || [], quotes: d.quotes || [], tools: d.tools || null}; ready = true; };
 async function enter() {
   const old = await S.saved();
   if (old && old.people.some(p => p.id === S.me)) { // the saved copy first, the newest version right after it
@@ -719,7 +723,7 @@ async function enter() {
   begin();
 }
 function begin() {
-  if (wanted) { const {from, at, ...w} = wanted; wanted = null; if (at) setTimeout(() => $('#' + at)?.scrollIntoView({block: 'start'}), 60); if (w.v === 'book' && !byId(w.id)) toast('This item is no longer there.'); else { stack = [w]; homeward = from; } }
+  if (wanted) { const {from, at, ...w} = wanted; wanted = null; if (at) setTimeout(() => $('#' + at)?.scrollIntoView({block: 'start'}), 60); if (/^tool/.test(w.v)) ui.kind = 'tool'; if (w.v === 'book' && !byId(w.id) || w.v === 'tool' && !TL.has(w.id) || w.v === 'toolplace' && !TL.place(w.id)) toast('This item is no longer there.'); else { stack = [w]; homeward = from; } }
   draw();
 }
 (async () => {
