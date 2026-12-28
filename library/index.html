@@ -137,6 +137,8 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 /* tools */
 .kinds{overflow-x:auto;scrollbar-width:none;margin-inline:-20px;padding-inline:20px}.kinds::-webkit-scrollbar{display:none}@media(max-width:480px){.top .kinds{justify-content:flex-start;gap:24px}.top .kinds button{font-size:24px;flex:none}}
 .top.tled{background:linear-gradient(180deg,#2c0711e6 0,#2c071159 110px,#2c071100 190px,#2c071100 280px,#2c0711 380px),url(../look/table.jpg?v=a80410) 50% 0/auto 500px no-repeat #2c0711}.thero{position:relative;height:196px;width:min(100%,390px);margin:auto}.thero img{position:absolute;filter:drop-shadow(0 14px 10px #12060980)}.thero img:nth-child(1){width:29%;left:5%;top:84px}.thero img:nth-child(2){width:52%;left:24%;top:0}.thero img:nth-child(3){width:27%;right:4%;top:86px}@media(min-width:900px){.top.tled{background-size:auto,100% auto;background-position:0 0,50% 30%}}
+.tguidecard{display:grid;grid-template-columns:minmax(0,1fr) 24px;gap:12px;align-items:center;width:100%;text-align:left;border-radius:18px;overflow:hidden;background:var(--fill);padding:0 16px 16px 0;margin-bottom:26px}.tguidecard img{grid-column:1/-1;width:calc(100% + 16px);height:auto;aspect-ratio:16/9;object-fit:cover}.tguidecard>span{padding-left:18px}.tguidecard b,.tguidecard span span{display:block}.tguidecard b{font-weight:600;font-size:19px}
+.tguide .inner{grid-template-columns:minmax(0,1fr) auto}.tguide video{display:block;width:100%;aspect-ratio:16/9;background:#171112;border-radius:12px}.tguide .inner[aria-current=true] b{color:var(--link)}@media(min-width:700px){.tguidecard{grid-template-columns:320px minmax(0,1fr) 24px;padding:0 20px 0 0}.tguidecard img{grid-column:auto;width:100%}}
 .tproj,.thave,.tbuy section{display:grid;gap:10px}.tproj h2,.thave h2,.tbuy h2{font-size:clamp(34px,9.500vw,44px);font-weight:400}.tproj{gap:0 10px}.tproj .btn{margin-top:20px}#jobform{display:grid;gap:10px;margin-top:22px}#jobform .btn{margin:0}.inner.tp{grid-template-columns:minmax(0,1fr) auto 22px}.inner .state{font-size:16px}
 .tip{display:grid;grid-template-columns:minmax(0,1fr) 22px;gap:12px;align-items:center;text-align:left;width:100%;padding:14px 16px 14px 18px;border-radius:18px;background:light-dark(#f7efe4,#2b2320)}.tip.still{grid-template-columns:minmax(0,1fr)}.tip b,.tip span span{display:block}.tip b{font-weight:600}.tip svg{width:20px}
 .tplaces{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-20px;padding:6px 20px}.tplaces button,.tbuy .chips button{flex:none}
@@ -170,7 +172,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <script src="games.js?v=1fa2f8c6"></script>
 <script src="ideas.js?v=60c139ea"></script>
 <script src="quotes.js?v=6ba640bb"></script>
-<script src="tools.js?v=6cc7e5c2"></script>
+<script src="tools.js?v=83b1a876"></script>
 <script src="app.js?v=0969fc54"></script>
 <script>addEventListener('error',e=>{if(e.target.tagName==='IMG'){const c=e.target.closest('.real');if(c)c.classList.remove('real');e.target.remove()}},true)</script>
 </body>
