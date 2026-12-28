@@ -46,6 +46,7 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 - `supabase/022_tool_shops.sql` puts Hornbach first in the shop links, with another shop as a backup, and names the Torx size of the screws. It can be run again safely.
 - `supabase/023_tool_saws.sql` adds the saws, the workbench and the building parts that were still missing. It can be run again safely.
 - `supabase/024_tool_floor_glue.sql` adds the strong glue for the beams on the floor. It can be run again safely.
+- `supabase/025_tool_ceiling_test.sql` changes the notes of the ceiling screws and adds the wall paste. It can be run again safely.
 - `library/tools/ex/` holds the example pictures of the tools lists. They are our own drawings, so no shop photos are copied.
 - The function `library` reads tools from photos (`tools`) and works out what a job needs (`job`).
 - `tool_items.stock` is a list of `{"p": place, "n": how many}`, so one thing can lie in two places.
