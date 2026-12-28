@@ -1010,8 +1010,10 @@
   F = window.Family({ S, db, ui, P, T, esc, $, $$, icon, bar, tabs, picture, face, member, score, time, go, back, again, home, top, toast, fail, ask, sheet, lists, reload, lacks, stocked, atHome, usage, itemKey, planned, kept, factor, portions, amt, words, card, mainsOf, openDraft, linkOnly, sites, fillButton: () => X.fillButton(), stockKey, seen, shopsOf, picOrAdd, root, NEED_SQL, CATS });
   X = window.Extras({ stepText, TONES, S, db, ui, P, T, esc, $, icon, bar, go, back, again, top, toast, ask, lists, reload, time, factor, words, usage, blank, fromAI, fetchPhotos, awake, NEED_SQL, say: t => say(t), openDraft: (d, d_) => { openDraft(d); dirty = !!d_; } });
   Object.assign(views, X.views); Object.assign(acts, X.acts); Object.assign(forms, X.forms); Object.assign(EXTRA, X.EXTRA);
+  const C = window.Cook({ S, db, ui, P, T, esc, $, icon, bar, go, again, top, toast, lists, line: F.line, about: F.about, time, usage, lacks, stocked, atHome, itemKey, frozen: F.frozen, kept, fromAI, fail, openDraft: (d, d_) => { openDraft(d); dirty = !!d_; } });
   B = window.Shopping({ ask, S, db, ui, T, P, esc, $, $$, icon, bar, go, back, top, toast, again, lists, shopsOf, foodPic, hits, safeUrl, stuff: F.stuff, tip: X.tip, NEED_SQL });
   Object.assign(views, B.views); Object.assign(acts, B.acts);
+  Object.assign(views, C.views); Object.assign(acts, C.acts);
   Object.assign(views, F.views); Object.assign(acts, F.acts); Object.assign(forms, F.forms);
   root.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter || $('.btn:not([type])', e.target), () => forms[e.target.dataset.form](e.target)); });
 
@@ -1068,7 +1070,7 @@
   document.addEventListener('click', e => { const a = e.target.closest('a[data-sent]'); if (a) { ui.sent = a.dataset.sent; setTimeout(() => { if (top().v === 'ah') again(); }, 800); } });
   // While the grocery list is open, show what the other phone ticks.
   setInterval(() => { if (S.demo || !S.me || document.hidden || top().v !== 'groceries' || !db.groceries || $('dialog') || (document.activeElement || {}).name === 'line') return; const was = JSON.stringify([db.stock, db.plan, db.groceries]); if (S.live && Date.now() % 60000 > 15000) return; lists().then(() => { if (top().v === 'groceries' && !$('dialog') && was !== JSON.stringify([db.stock, db.plan, db.groceries])) again(); }).catch(() => {}); }, 15000);
-  const LIVE = ['home', 'recipe', 'pantry', 'groceries', 'ah', 'week', 'books', 'book', 'diary', 'votes', 'useup', 'todo'];
+  const LIVE = ['home', 'recipe', 'pantry', 'groceries', 'ah', 'week', 'books', 'book', 'diary', 'votes', 'todo'];
   // Fetch changes made on the other phone when the app comes back into view.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.demo && S.me && LIVE.includes(top().v)) catchUp().catch(console.error); });
 
