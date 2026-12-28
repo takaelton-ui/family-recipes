@@ -35,6 +35,7 @@ self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil((async (
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const r = e.request; if (r.method !== 'GET') return; const u = new URL(r.url), here = u.origin === new URL(HOME).origin;
+  if (here && u.pathname.includes('/library/tools/')) return e.respondWith(picture(e, r.url, PICS)); // example pictures: kept once seen
   if (here) { if (/\/(version\.txt|sw\.js)$/.test(u.pathname)) return; if (r.mode === 'navigate') return e.respondWith(page(e)); if (/\.(js|css|png|jpg|webmanifest)$/.test(u.pathname)) return e.respondWith(file(e)); return; }
   if (/^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) return e.respondWith(picture(e, r.url, FONTS));
   if (r.destination !== 'image') return;

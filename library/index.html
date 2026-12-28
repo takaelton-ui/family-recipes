@@ -151,6 +151,10 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 .tshots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tshots figure{margin:0}.tshots img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:16px;display:block;background:var(--fill)}.tshots .addshot{align-self:start}@media(min-width:620px){.tshots{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .pgroup{padding-bottom:10px}.inner.sub{grid-template-columns:minmax(0,1fr) auto 22px;min-height:52px;padding:8px 0 8px calc(var(--d)*18px)}
 .trow{display:grid;grid-template-columns:32px 76px minmax(0,1fr);gap:10px;padding:16px 0;border-bottom:1px solid var(--line);align-items:start}.tk{min-height:48px;display:grid;place-items:center}.rp{width:76px;height:76px;background:var(--band);border-radius:12px;overflow:hidden}.rp img,.rp canvas{width:100%;height:100%;object-fit:contain;display:block}.rp .own{object-fit:cover}.rf{display:grid;gap:8px}.rr{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rf select,.rf input{padding:0 10px;font-size:16px}
+.tpic{display:block;width:72px;height:72px;border-radius:12px;overflow:hidden;background:#dfddd7;flex:none}.tpic img{width:100%;height:100%;object-fit:cover;display:block}.tpic img[src$=".png"]{object-fit:contain;padding:8px}
+.ask2.wp{grid-template-columns:72px minmax(0,1fr) auto}.ask2.wp .yn{flex-direction:column}.ask2.wp .yn button{min-height:44px}.inner.wp{grid-template-columns:72px minmax(0,1fr) 22px}.buyrow.wp{grid-template-columns:34px 72px minmax(0,1fr);column-gap:10px;align-items:start}.buyrow.wp .amt{grid-column:3;text-align:left}.buyrow.wp .amt br{display:none}.buyrow.wp .amt span{display:inline}.buyrow.wp .amt:has(br+span){word-spacing:2px}.buyrow .tshops{grid-column:2/-1}.buyrow.wp .tshops{grid-column:3}.buyrow.wp .tickbox{height:72px;width:34px}
+.tswitch{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:52px;font-weight:600;border-block:1px solid var(--line)}.tswitch i{width:52px;height:32px;border-radius:99px;background:var(--edge);position:relative;transition:background .15s}.tswitch i::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .15s}.tswitch[aria-checked=true] i{background:light-dark(#1f6b45,#2f8a5c)}.tswitch[aria-checked=true] i::after{transform:translateX(20px)}
+.tlook img.own{width:min(80vw,400px)}.tshops a{display:inline-flex;align-items:center;min-height:44px;margin-right:18px}.yn.big button{flex:1}@media (prefers-reduced-motion:reduce){.tswitch i,.tswitch i::after{transition:none}}
 </style>
 </head>
 <body>
@@ -166,7 +170,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px}d
 <script src="games.js?v=1fa2f8c6"></script>
 <script src="ideas.js?v=60c139ea"></script>
 <script src="quotes.js?v=6ba640bb"></script>
-<script src="tools.js?v=c8846b2d"></script>
+<script src="tools.js?v=f93b1998"></script>
 <script src="app.js?v=0969fc54"></script>
 <script>addEventListener('error',e=>{if(e.target.tagName==='IMG'){const c=e.target.closest('.real');if(c)c.classList.remove('real');e.target.remove()}},true)</script>
 </body>
