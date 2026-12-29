@@ -177,7 +177,7 @@
 
   const quick = () => S.demo || member(S.me) ? `<span class="qk"><button class="icon" data-do="finder" aria-label="Search recipes">${icon('search')}</button><button class="icon hm" data-do="home" aria-label="All recipes">${icon('house')}</button></span>` : '';
   const bar = (title, extra) => `<header class="bar"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><h1>${esc(title)}</h1>${extra || ''}${quick()}</header>`;
-  const tabs = on => { const t = (k, i, l) => `<button data-do="${k}" ${on === k ? 'aria-current="page"' : ''}>${icon(i)}${l}</button>`; return `<nav class="tabs" aria-label="Main"><div>${t('home', 'book', 'Recipes')}${t('week', 'cal', 'Week')}<button class="fab" data-do="add">${icon('plus')}Add</button>${t('groceries', 'cart', 'Groceries')}${t('pantry', 'jar', 'Ingredients')}</div></nav>`; };
+  const tabs = on => { const t = (k, i, l) => `<button data-do="${k}" ${on === k ? 'aria-current="page"' : ''}>${icon(i)}${l}</button>`; return `<nav class="tabs" aria-label="Main"><div>${t('home', 'book', 'Recipes')}${t('week', 'cal', 'Week')}${t('groceries', 'cart', 'Groceries')}${t('pantry', 'jar', 'Ingredients')}</div></nav>${on === 'home' ? `<button class="addnew" data-do="add">${icon('plus')}Add new recipe</button>` : ''}`; };
   const door = inner => `<main class="login"><div class="wrap">${inner}</div></main>`;
   const amt = (i, k) => K.amount(i, k, ui.metric), words = t => ui.metric ? K.warm(t) : t;
   const mixed = r => r.ingredients.some(K.canMetric) || r.steps.some(s => K.warm(s.text) !== s.text);
