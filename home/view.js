@@ -25,7 +25,7 @@ window.FileView = (() => {
     }
     const eye = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { near.add(e.target); draw(e.target); } else { near.delete(e.target); e.target.replaceChildren(); delete e.target.dataset.w; } }, { root, rootMargin: '900px 0px' });
     pages.forEach(p => eye.observe(p)); const again = () => near.forEach(draw); addEventListener('resize', again);
-    zoomBar(d => { const next = Math.min(3, Math.max(1, zoom + d)); if (next === zoom) return; const at = (root.scrollTop - box.offsetTop) / box.offsetHeight, side = (box.parentNode.scrollLeft + el.clientWidth / 2) / box.offsetWidth; zoom = next; box.style.width = zoom * 100 + '%'; root.scrollTop = box.offsetTop + at * box.offsetHeight; el.scrollLeft = side * box.offsetWidth - el.clientWidth / 2; again(); return zoom; });
+    zoomBar(d => { const next = Math.min(3, Math.max(1, zoom + d)); if (next === zoom) return { first: zoom <= 1, last: zoom >= 3 }; const at = (root.scrollTop - box.offsetTop) / box.offsetHeight, side = (box.parentNode.scrollLeft + el.clientWidth / 2) / box.offsetWidth; zoom = next; box.style.width = zoom * 100 + '%'; root.scrollTop = box.offsetTop + at * box.offsetHeight; el.scrollLeft = side * box.offsetWidth - el.clientWidth / 2; again(); return { first: zoom <= 1, last: zoom >= 3 }; }, { first: true, last: false });
     stop = () => { gone = true; eye.disconnect(); removeEventListener('resize', again); task.destroy(); };
   }
 
@@ -44,7 +44,9 @@ window.FileView = (() => {
         const cols = [], rows = []; for (let x = r.s.c; x <= r.e.c; x++) for (let y = r.s.r; y <= r.e.r; y++) if (full(at(y, x)) || swatch(at(y, x))) { cols.push(x); break; }
         for (let y = r.s.r; y <= r.e.r; y++) if (cols.some(x => full(at(y, x)) || swatch(at(y, x)))) rows.push(y);
         const cell = c => { const v = full(c) ? h(c.w ?? c.v) : '', u = c?.l?.Target; return u && /^https?:/.test(u) ? `<a href="${h(u)}" target="_blank" rel="noopener">${v}</a>` : v; };
-        if (cols.length === 1) out = `<div class="prose">${rows.map(y => `<p>${cell(at(y, cols[0]))}</p>`).join('')}</div>`;
+        // The instructions: a title, bars with a heading, and steps with a number in front.
+        if (name === 'Instructions' && cols.length === 2) { let n = 0; out = `<div class="prose ins">${rows.map(y => { const [b, c] = cols.map(x => at(y, x)), v = full(b) ? h(b.v) : '', w = cell(c); if (swatch(b)) return `<h3>${v}</h3>`; if (v && !w) return n++ ? `<p class="soft">${v}</p>` : ''; return v ? `<p class="hd"><i>${v}</i>${w}</p>` : `<p class="tx">${w}</p>`; }).join('')}</div>`; }
+        else if (cols.length === 1) out = `<div class="prose">${rows.map(y => `<p>${cell(at(y, cols[0]))}</p>`).join('')}</div>`;
         else if (rows.length) out = `<div class="tab" tabindex="0" role="region" aria-label="${h(name)}"><table>${rows.map((y, n) => { const last = Math.max(...cols.map((x, k) => full(at(y, x)) ? k : -1)), one = n && cols.filter(x => full(at(y, x))).length === 1 && last === 0; return one ? `<tr><td colspan="${cols.length}" class="long">${cell(at(y, cols[0]))}</td></tr>` : `<tr>${cols.map(x => { const c = at(y, x), f = swatch(c), t = n ? 'td' : 'th'; return `<${t}${c?.t === 'n' ? ' class="num"' : ''}${f && n ? ` style="background:#${f};color:${dark(f) ? '#fff' : '#000'}"` : ''}>${cell(c)}</${t}>`; }).join('')}</tr>`; }).join('')}</table></div>`;
       }
       return out + im.map(u => `<div class="tab" tabindex="0" role="region" aria-label="Drawing"><img class="draw" src="${u}" alt="Drawing on the tab ${h(name)}"></div>`).join('');
@@ -54,5 +56,15 @@ window.FileView = (() => {
     el.querySelector('.tabs').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { show(+b.dataset.s); b.scrollIntoView({ block: 'nearest', inline: 'center' }); } }; show(0);
     stop = () => urls.forEach(u => URL.revokeObjectURL(u));
   }
-  return { open: (file, el, zoomBar) => { stop(); stop = () => {}; return /\.pdf$/i.test(file.name) ? pdf(file, el, zoomBar) : excel(file, el); }, close: () => { stop(); stop = () => {}; } };
+  // ---------- The reading version of a PDF: one long page with normal text, for a phone and a laptop ----------
+  const SIZES = [.9, 1, 1.15, 1.3, 1.5];
+  async function read(file, el, zoomBar) {
+    const d = JSON.parse(await file.text()); if (!el.isConnected) return; let at = 1; try { const k = localStorage.getItem('family-text'); if (SIZES[k]) at = +k; } catch { /* no storage */ }
+    el.innerHTML = `${d.toc.length > 2 ? `<label class="jump"><span>Go to</span><select><option value="">Start</option>${d.toc.map(([id, t]) => `<option value="${h(id)}">${h(t)}</option>`).join('')}</select></label>` : ''}<div class="paper"></div>`;
+    const host = el.querySelector('.paper'), r = host.attachShadow({ mode: 'open' }), css = document.createElement('style'), t = document.createElement('template'); css.textContent = d.css; t.innerHTML = d.html; r.append(css, t.content); host.style.setProperty('--z', SIZES[at]);
+    for (const a of r.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noopener'; }
+    const pick = el.querySelector('select'); if (pick) pick.onchange = () => { const x = pick.value && r.getElementById(pick.value), bar = pick.closest('.jump').offsetHeight, root = el.closest('#filebox'); root.scrollTop = x ? root.scrollTop + x.getBoundingClientRect().top - root.getBoundingClientRect().top - bar - 6 : 0; };
+    zoomBar(k => { const n = Math.min(SIZES.length - 1, Math.max(0, at + Math.sign(k))); at = n; host.style.setProperty('--z', SIZES[n]); try { localStorage.setItem('family-text', n); } catch { /* no storage */ } return { first: n === 0, last: n === SIZES.length - 1 }; }, { first: at === 0, last: at === SIZES.length - 1 });
+  }
+  return { open: (file, el, zoomBar) => { stop(); stop = () => {}; if (/\.json$/i.test(file.name)) return read(file, el, zoomBar); return /\.pdf$/i.test(file.name) ? pdf(file, el, zoomBar) : excel(file, el); }, close: () => { stop(); stop = () => {}; } };
 })();

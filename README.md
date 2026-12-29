@@ -88,3 +88,4 @@ A private repository `family-backup` copies all tables and photos every night an
 ### Looking at files
 
 - `home/view.js` shows a PDF or Excel file on the page (`home/#files/view/<id>`). It loads pdf.js 6.5.438 (`vendor/pdf/`, Apache 2.0) or SheetJS 0.18.5 (`vendor/xlsx.core.min.js`, Apache 2.0) only when a file is opened. Only use it for our own files.
+- A PDF also has a reading version for the screen (`house_files.read`: path and key of a locked JSON with css, html and toc). `home/view.js` shows that, with text sizes and a list of chapters. Without it, the PDF itself is drawn.

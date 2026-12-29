@@ -55,11 +55,11 @@ window.HomeFiles = ({ sb, h, I, ICO, before }) => {
   }
   async function drawFile(f) {
     const isPdf = ext(f.name) === 'pdf';
-    box(`<div class="vhead"><div><h2>${h(f.name.replace(/\.[a-z]+$/i, ''))}</h2><p class="soft">${h(f.room)}, ${KIND[ext(f.name)]?.[0] || 'file'}</p></div><div class="vact">${isPdf ? '<button data-zoom="-0.5" aria-label="Smaller" disabled>−</button><button data-zoom="0.5" aria-label="Larger">+</button>' : ''}<button data-file="${h(f.id)}">Download</button></div></div><p class="note" id="vnote" role="status">Opening…</p><div id="view"></div>`);
+    box(`<div class="vhead"><div><h2>${h(f.name.replace(/\.[a-z]+$/i, ''))}</h2><p class="soft">${h(f.room)}, ${KIND[ext(f.name)]?.[0] || 'file'}</p></div><div class="vact">${isPdf ? `<button data-zoom="-0.5" aria-label="Smaller">${f.read ? 'A−' : '−'}</button><button data-zoom="0.5" aria-label="Larger">${f.read ? 'A+' : '+'}</button>` : ''}<button data-file="${h(f.id)}">Download${isPdf ? ' PDF' : ''}</button></div></div><p class="note" id="vnote" role="status">Opening…</p><div id="view"></div>`);
     const el = $('#view'), note = $('#vnote');
     try {
-      const file = await unlock(f); if (!window.FileView) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/family-recipes/home/view.js?v=03be5245'; s.onload = ok; s.onerror = () => no(new Error('view.js')); document.head.append(s); });
-      if (!el.isConnected) return; await window.FileView.open(file, el, zoom => document.querySelectorAll('#filebox [data-zoom]').forEach(b => { b.onclick = () => { const z = zoom(+b.dataset.zoom); if (!z) return; $('[data-zoom="-0.5"]').disabled = z <= 1; $('[data-zoom="0.5"]').disabled = z >= 3; }; })); note.textContent = '';
+      const file = await unlock(f.read ? { ...f.read, name: f.name + '.json' } : f); if (!window.FileView) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/family-recipes/home/view.js?v=5847a0a5'; s.onload = ok; s.onerror = () => no(new Error('view.js')); document.head.append(s); });
+      if (!el.isConnected) return; await window.FileView.open(file, el, (zoom, now) => { const bs = [...document.querySelectorAll('#filebox [data-zoom]')], set = z => { bs[0].disabled = z.first; bs[1].disabled = z.last; }; set(now); bs.forEach(b => { b.onclick = () => set(zoom(+b.dataset.zoom)); }); }); note.textContent = '';
     } catch (x) { console.error(x); if (el.isConnected) note.textContent = 'This file could not be shown here. Use Download to open it.'; }
   }
   const price = x => x.kind === 'tool' && !x.hi ? '' : x.n === 0 ? 'or ' + eur(x.unit) : x.hi ? span(x.lo, x.hi) : '';
