@@ -84,3 +84,7 @@ A private repository `family-backup` copies all tables and photos every night an
 - Tools and materials that are also in Tools of Our Library count from there: at home there is "We have it" here. Ticking here adds the thing there, unticking takes it out again.
 - To mark something as bought from the SQL Editor: `update public.house_items set got_at = now() where id = '...'` (or insert the row, with the id from the list). For a tool that lies at home, add it in Our Library, Tools.
 - `files/pic/` has the small example pictures.
+
+### Looking at files
+
+- `home/view.js` shows a PDF or Excel file on the page (`home/#files/view/<id>`). It loads pdf.js 6.5.438 (`vendor/pdf/`, Apache 2.0) or SheetJS 0.18.5 (`vendor/xlsx.core.min.js`, Apache 2.0) only when a file is opened. Only use it for our own files.

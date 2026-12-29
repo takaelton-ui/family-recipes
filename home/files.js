@@ -8,7 +8,7 @@ window.HomeFiles = ({ sb, h, I, ICO, before }) => {
   const weigh = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1000)) + ' kB', bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const eur = n => '€' + (Number.isInteger(n) ? n.toLocaleString('en') : n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })), span = (a, b) => a === b ? eur(a) : a ? eur(a) + '–' + b.toLocaleString('en') : 'up to ' + eur(b);
   const about = (a, b) => { const r = n => n < 100 ? Math.round(n) : Math.round(n / 10) * 10; return span(r(a), r(b)); };
-  const unlocked = new Map(); let papers = [], list = null, state = new Map(), room = null, tab = 'buy';
+  const unlocked = new Map(); let papers = [], list = null, state = new Map(), room = null, where = null, tab = 'buy', kept = 0;
 
   // ---------- fetching ----------
   async function unlock(f) {
@@ -28,28 +28,39 @@ window.HomeFiles = ({ sb, h, I, ICO, before }) => {
 
   // ---------- the pages ----------
   const box = inner => { const el = $('#filebox > div'); el.innerHTML = `<button class="tap" id="fileback" aria-label="Back">${ICO.back}</button>` + inner; $('#fileback').onclick = back; };
-  function back() { if (room) return go('#files'); history.replaceState(null, '', location.pathname + location.search); shut(); }
-  function go(hash) { history.replaceState(null, '', location.pathname + location.search + hash); show(hash.split('/')[1] || ''); }
-  function shut() { if (!$('#filebox')) return; $('#filebox').remove(); room = null; document.documentElement.style.overflow = ''; }
+  // Each page has its own address, so the back button of the browser or phone does the same as the arrow.
+  function back() { if (history.state?.files) return history.back(); if (where) { history.replaceState(null, '', '#files'); return show(''); } history.replaceState(null, '', location.pathname + location.search); shut(); }
+  function go(to) { kept = $('#filebox').scrollTop; history.pushState({ files: 1 }, '', '#files/' + to); show(to); }
+  function shut() { if (!$('#filebox')) return; window.FileView?.close(); $('#filebox').remove(); room = where = null; kept = 0; document.documentElement.style.overflow = ''; }
   async function show(r) {
-    const open = $('#filebox'); if (open && r === room) return; room = r;
+    const open = $('#filebox'); if (open && r === where) return; where = r; room = ROOMS[r] ? r : ''; window.FileView?.close();
     if (!open) {
       before(); document.querySelector('family-apps')?.shadowRoot.querySelector('button').click();
       document.body.insertAdjacentHTML('beforeend', '<div id="filebox" role="dialog" aria-modal="true" aria-label="Files"><div></div></div>'); document.documentElement.style.overflow = 'hidden';
       box('<h2>Files</h2><p role="status">Loading…</p>'); $('#fileback').focus({ preventScroll: true });
       try { await load(); } catch (e) {
         console.error(e); if (!$('#filebox')) return; box('<h2>Files</h2><p class="warn" role="alert">The files could not be loaded. Check your connection.</p><button class="btn" style="margin-top:18px">Try again</button>');
-        $('#filebox .btn').onclick = () => { const x = room; shut(); show(x); }; return;
+        $('#filebox .btn').onclick = () => { const x = where; shut(); show(x); }; return;
       }
       if (!$('#filebox')) return;
     }
-    draw(); $('#filebox').scrollTop = 0;
+    const f = where.startsWith('view/') && papers.find(x => x.id === where.slice(5)); $('#filebox').classList.toggle('wide', !!f);
+    if (f) drawFile(f); else draw(); $('#filebox').scrollTop = where ? 0 : kept;
   }
   function draw() { room && list && ROOMS[room] ? drawList() : drawFiles(); }
   function drawFiles() {
-    room = ''; const fs = papers.filter(f => f.id !== 'lists'), names = [...new Set([...fs.map(f => f.room)])], key = n => Object.keys(ROOMS).find(k => ROOMS[k] === n);
+    const fs = papers.filter(f => f.id !== 'lists'), names = [...new Set([...fs.map(f => f.room)])], key = n => Object.keys(ROOMS).find(k => ROOMS[k] === n);
     const listRow = r => { const xs = mine(r).filter(x => x.kind === 'buy'), n = xs.filter(has).length, left = xs.filter(x => !has(x) && !x.opt), all = !left.length; return xs.length ? `<li><button class="frow" data-list="${r}"><i class="kind list" aria-hidden="true">List</i><span><b>Shopping list and tools</b><small class="soft">${n} of ${xs.length} bought${all ? '' : ', about ' + about(...money(left)) + ' to go'}</small></span>${ICO.go}</button></li>` : ''; };
-    box(`<h2>Files</h2>${names.length ? names.map(n => `<h3>${h(n)}</h3><ul>${key(n) ? listRow(key(n)) : ''}${fs.filter(f => f.room === n).map(f => `<li><button class="frow" data-file="${h(f.id)}"><i class="kind ${ext(f.name)}" aria-hidden="true">${KIND[ext(f.name)]?.[0] || 'File'}</i><span><b>${h(f.name.replace(/\.[a-z]+$/i, ''))}</b><small class="soft">${h([f.about, weigh(f.size)].filter(Boolean).join(', '))}</small><small class="note" role="status"></small></span>${I('M12 4v11M7 10.500l5 5 5-5M5 20h14')}</button></li>`).join('')}</ul>`).join('') : '<p>There are no files for you yet.</p>'}`);
+    box(`<h2>Files</h2>${names.length ? names.map(n => `<h3>${h(n)}</h3><ul>${key(n) ? listRow(key(n)) : ''}${fs.filter(f => f.room === n).map(f => `<li class="fline"><button class="frow" data-view="${h(f.id)}"><i class="kind ${ext(f.name)}" aria-hidden="true">${KIND[ext(f.name)]?.[0] || 'File'}</i><span><b>${h(f.name.replace(/\.[a-z]+$/i, ''))}</b><small class="soft">${h([f.about, weigh(f.size)].filter(Boolean).join(', '))}</small></span></button><button class="dl" data-file="${h(f.id)}" aria-label="Download ${h(f.name)}">${I('M12 4v11M7 10.500l5 5 5-5M5 20h14')}</button><small class="note" role="status"></small></li>`).join('')}</ul>`).join('') : '<p>There are no files for you yet.</p>'}`);
+  }
+  async function drawFile(f) {
+    const isPdf = ext(f.name) === 'pdf';
+    box(`<div class="vhead"><div><h2>${h(f.name.replace(/\.[a-z]+$/i, ''))}</h2><p class="soft">${h(f.room)}, ${KIND[ext(f.name)]?.[0] || 'file'}</p></div><div class="vact">${isPdf ? '<button data-zoom="-0.5" aria-label="Smaller" disabled>−</button><button data-zoom="0.5" aria-label="Larger">+</button>' : ''}<button data-file="${h(f.id)}">Download</button></div></div><p class="note" id="vnote" role="status">Opening…</p><div id="view"></div>`);
+    const el = $('#view'), note = $('#vnote');
+    try {
+      const file = await unlock(f); if (!window.FileView) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/family-recipes/home/view.js?v=03be5245'; s.onload = ok; s.onerror = () => no(new Error('view.js')); document.head.append(s); });
+      if (!el.isConnected) return; await window.FileView.open(file, el, zoom => document.querySelectorAll('#filebox [data-zoom]').forEach(b => { b.onclick = () => { const z = zoom(+b.dataset.zoom); if (!z) return; $('[data-zoom="-0.5"]').disabled = z <= 1; $('[data-zoom="0.5"]').disabled = z >= 3; }; })); note.textContent = '';
+    } catch (x) { console.error(x); if (el.isConnected) note.textContent = 'This file could not be shown here. Use Download to open it.'; }
   }
   const price = x => x.kind === 'tool' && !x.hi ? '' : x.n === 0 ? 'or ' + eur(x.unit) : x.hi ? span(x.lo, x.hi) : '';
   function itemHtml(x) {
@@ -120,13 +131,14 @@ window.HomeFiles = ({ sb, h, I, ICO, before }) => {
   }
 
   document.addEventListener('click', async e => {
-    const b = e.target.closest('#filebox [data-file],#filebox [data-list],#filebox [data-tick],#filebox [data-tab-to],#filebox [data-save]'); if (!b || b.disabled) return; const d = b.dataset;
-    if (d.list) { tab = 'buy'; return go('#files/' + d.list); }
+    const b = e.target.closest('#filebox [data-file],#filebox [data-list],#filebox [data-view],#filebox [data-tick],#filebox [data-tab-to],#filebox [data-save]'); if (!b || b.disabled) return; const d = b.dataset;
+    if (d.list) { tab = 'buy'; return go(d.list); }
+    if (d.view) return go('view/' + d.view);
     if (d.tick) return tick(b);
     if (d.tabTo) { tab = d.tabTo; const y = $('#filebox').scrollTop; drawList(); $('#filebox').scrollTop = Math.min(y, $('.fbar').offsetTop); return; }
     if (d.save === 'pdf') { const t = document.title; document.title = ROOMS[room] + ' shopping list'; for (const i of document.querySelectorAll('#filebox img')) i.loading = 'eager'; print(); document.title = t; return; }
     b.disabled = true;
-    if (d.save) await hand(async () => excel(), $('#saved')); else { const f = papers.find(x => x.id === d.file); await hand(() => unlock(f), b.querySelector('.note')); }
+    if (d.save) await hand(async () => excel(), $('#saved')); else { const f = papers.find(x => x.id === d.file); await hand(() => unlock(f), b.closest('li')?.querySelector('.note') || $('#vnote')); }
     b.disabled = false;
   });
   return { show, shut };

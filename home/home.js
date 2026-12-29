@@ -194,7 +194,7 @@
 
   // Files: the orders, manuals and live shopping lists of the home plans, in files.js.
   const files = window.HomeFiles({ sb, h, I, ICO, before: () => { shut(); aiShut(); } });
-  const byHash = () => { if (!uid || !menu) return; const [, room] = location.hash.match(/^#files(?:\/([a-z]+))?$/) || []; if (/^#files/.test(location.hash) && can('files')) files.show(room || ''); else files.shut(); };
+  const byHash = () => { if (!uid || !menu) return; const [is, page] = location.hash.match(/^#files(?:\/([a-z0-9\/-]+))?$/) || []; if (is && can('files')) files.show(page || ''); else files.shut(); };
   addEventListener('hashchange', byHash);
 
   // ---------- the page ----------
