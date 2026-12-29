@@ -77,3 +77,10 @@ A private repository `family-backup` copies all tables and photos every night an
 
 - The Files page (`home/#files`) shows the Excel orders and PDFs of the home plans. This folder is public, so the files stand in `files/` locked (AES-GCM) under names that say nothing. Titles and keys are in `public.house_files` (`supabase/026_house_files.sql`), only for people who may use "files".
 - To add or renew a file: `python3 files/seal.py "Kitchen order.xlsx"`, commit the new `.bin`, and put its path, key and size in `public.house_files` in the SQL Editor. Never commit the open file or the key.
+
+### Shopping lists
+
+- `home/files.js` shows a live shopping list per room (`home/#files/kitchen`). What is on the lists stands in the locked file "Shopping lists.json" (`public.house_files`, id `lists`). What is bought stands in `public.house_items` (`supabase/027_house_items.sql`).
+- Tools and materials that are also in Tools of Our Library count from there: at home there is "We have it" here. Ticking here adds the thing there, unticking takes it out again.
+- To mark something as bought from the SQL Editor: `update public.house_items set got_at = now() where id = '...'` (or insert the row, with the id from the list). For a tool that lies at home, add it in Our Library, Tools.
+- `files/pic/` has the small example pictures.

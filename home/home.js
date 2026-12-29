@@ -192,40 +192,9 @@
   }
   function aiShut() { if (!$('#aibox')) return; $('#aibox').remove(); document.documentElement.style.overflow = ''; $('#aiopen')?.focus({ preventScroll: true }); }
 
-  // ---------- Files: the Excel orders and PDFs of the home plans. They stand locked in files/, and the key comes from the database. ----------
-  const unlocked = new Map(), KIND = { xlsx: ['Excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], pdf: ['PDF', 'application/pdf'] }, ext = n => String(n).split('.').pop().toLowerCase();
-  const weigh = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1000)) + ' kB', bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  let papers = [];
-  async function filesShow() {
-    if ($('#filebox')) return; shut(); aiShut(); document.querySelector('family-apps')?.shadowRoot.querySelector('button').click();
-    document.body.insertAdjacentHTML('beforeend', `<div id="filebox" role="dialog" aria-modal="true" aria-label="Files"><div><button class="tap" id="fileback" aria-label="Back">${ICO.back}</button><h2>Files</h2><div id="papers"><p role="status">Loading…</p></div></div></div>`);
-    document.documentElement.style.overflow = 'hidden'; $('#fileback').onclick = () => { history.replaceState(null, '', location.pathname + location.search); filesShut(); }; $('#fileback').focus({ preventScroll: true });
-    let r; try { r = await sb.from('house_files').select('*').order('sort').order('id'); } catch (e) { r = { error: e }; }
-    const el = $('#papers'); if (!el) return;
-    if (r.error) { el.innerHTML = '<p class="warn" role="alert">The files could not be loaded. Check your connection.</p><button class="btn">Try again</button>'; el.querySelector('.btn').onclick = () => { filesShut(); filesShow(); }; return; }
-    papers = r.data; if (!papers.length) { el.innerHTML = '<p>There are no files for you yet.</p>'; return; }
-    el.innerHTML = [...new Set(papers.map(f => f.room))].map(room => `<h3>${h(room)}</h3><ul>${papers.filter(f => f.room === room).map(f => `<li><button data-file="${h(f.id)}"><i class="kind ${ext(f.name)}" aria-hidden="true">${KIND[ext(f.name)]?.[0] || 'File'}</i><span><b>${h(f.name.replace(/\.[a-z]+$/i, ''))}</b><small class="soft">${h([f.about, weigh(f.size)].filter(Boolean).join(', '))}</small><small class="note" role="status"></small></span>${I('M12 4v11M7 10.500l5 5 5-5M5 20h14')}</button></li>`).join('')}</ul>`).join('');
-  }
-  function filesShut() { if (!$('#filebox')) return; $('#filebox').remove(); document.documentElement.style.overflow = ''; }
-  async function unlock(f) {
-    if (unlocked.has(f.path)) return unlocked.get(f.path);
-    const r = await fetch('/family-recipes/files/' + f.path); if (!r.ok) throw new Error('file ' + r.status);
-    const b = new Uint8Array(await r.arrayBuffer()), key = await crypto.subtle.importKey('raw', bytes(f.key), 'AES-GCM', false, ['decrypt']);
-    const out = new File([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))], f.name, { type: KIND[ext(f.name)]?.[1] || 'application/octet-stream' });
-    unlocked.set(f.path, out); return out;
-  }
-  document.addEventListener('click', async e => {
-    const b = e.target.closest('[data-file]'); if (!b || b.disabled) return; const f = papers.find(x => x.id === b.dataset.file), say = b.querySelector('.note'); b.disabled = true; say.textContent = 'Getting the file…';
-    try {
-      const file = await unlock(f), touch = matchMedia('(pointer: coarse)').matches; say.textContent = '';
-      if (touch && navigator.canShare?.({ files: [file] })) { // on a phone: open, print, send or keep it
-        try { await navigator.share({ files: [file] }); } catch (x) { if (x.name === 'NotAllowedError') say.textContent = 'Ready. Tap once more to open it.'; else if (x.name !== 'AbortError') save(file); }
-      } else { save(file); say.textContent = 'Saved in your downloads.'; }
-    } catch (x) { console.error(x); say.textContent = 'This did not work. Check your connection and try again.'; }
-    b.disabled = false;
-  });
-  function save(file) { const a = document.createElement('a'), u = URL.createObjectURL(file); a.href = u; a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
-  const byHash = () => { if (!uid || !menu) return; if (location.hash === '#files' && can('files')) filesShow(); else filesShut(); };
+  // Files: the orders, manuals and live shopping lists of the home plans, in files.js.
+  const files = window.HomeFiles({ sb, h, I, ICO, before: () => { shut(); aiShut(); } });
+  const byHash = () => { if (!uid || !menu) return; const [, room] = location.hash.match(/^#files(?:\/([a-z]+))?$/) || []; if (/^#files/.test(location.hash) && can('files')) files.show(room || ''); else files.shut(); };
   addEventListener('hashchange', byHash);
 
   // ---------- the page ----------
@@ -246,7 +215,7 @@
       <section id="apps"><div class="wrap"><h2 class="rev" style="margin-bottom:14px">Our apps</h2>${as.map(a => `<a class="app tap" href="${h(a.url)}"${out(a)}>${gem(a)}<span><b>${h(title(a))}</b><span>${h(a.about)}</span></span>${ICO.go}</a>`).join('') || '<p>No apps have been chosen for you yet.</p>'}
       <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}</div></section>
       ${as.length ? `<nav id="dock" aria-label="Our apps"><div>${as.slice(0, 5).map(a => `<a class="tap" href="${h(a.url)}"${out(a)}>${gem(a)}${h(NAMES[a.id] || title(a).slice(0, 10))}</a>`).join('')}</div></nav>` : ''}`;
-    document.documentElement.style.overflow = $('#aibox') || $('#filebox') ? 'hidden' : ''; reel(); scrollTo(0, y); if ((seeking || q) && location.hash !== '#files') seek(); byHash();
+    document.documentElement.style.overflow = $('#aibox') || $('#filebox') ? 'hidden' : ''; reel(); scrollTo(0, y); if ((seeking || q) && !location.hash.startsWith('#files')) seek(); byHash();
   }
   app.addEventListener('input', e => { if (e.target.id === 'q') { keepQ(e.target.value); opened.clear(); list(); } });
   app.addEventListener('change', async e => { if (e.target.id !== 'night') return; const id = e.target.value, was = L.night; L.night = id ? [{ day: today(), item_id: id }] : []; draw(); const r = id ? await sb.from('game_nights').upsert({ day: today(), item_id: id }) : await sb.from('game_nights').delete().eq('day', today()); if (r.error) { L.night = was; draw(); $('#today .wrap').insertAdjacentHTML('beforeend', '<p class="warn" role="alert">The game was not saved. Try again.</p>'); } });
