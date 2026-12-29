@@ -248,4 +248,14 @@
   // Coming back from an app or from the other phone: fetch again, but never under your fingers.
   const fresh = async () => { if (document.hidden || !uid || !menu) return; try { await load(); if (document.activeElement?.id === 'q' || document.activeElement?.id === 'night') return; draw(); } catch { /* offline: keep what is shown */ } };
   document.addEventListener('visibilitychange', fresh); addEventListener('pageshow', e => { if (e.persisted) fresh(); });
+  // A page that stays open keeps its old code. So look now and then whether there is a newer version, and load it once, but never while you are typing or in a window on top.
+  const build = t => (t.match(/(?:files|home)\.js\?v=\w+/g) || []).join(), own = build([...document.scripts].map(x => x.src).join(' ')); let looked = 0;
+  const renew = async () => {
+    if (document.hidden || Date.now() - looked < 60000) return; looked = Date.now();
+    try {
+      const r = await fetch('/family-recipes/home/', { cache: 'no-store' }), now = r.ok ? build(await r.text()) : ''; if (!now || now === own || sessionStorage.getItem('family-build') === now) return;
+      if ($('#seek') || $('#aibox') || $('#login') || document.querySelector('family-apps')) return; sessionStorage.setItem('family-build', now); location.reload();
+    } catch { /* offline, or no storage: next time */ }
+  };
+  document.addEventListener('visibilitychange', renew); setInterval(renew, 300000); setTimeout(renew, 4000);
 })();
