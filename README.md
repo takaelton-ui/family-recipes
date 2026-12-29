@@ -72,3 +72,8 @@ A private recipe app for two people. Static files on GitHub Pages, data in Supab
 ## Backup
 
 A private repository `family-backup` copies all tables and photos every night and can put them back; `supabase/013_backup.sql` gives it what it needs. New tables are included by themselves. Tables with a column named token, secret or password are never copied. On a new project, run the SQL files in this order: 001 to 009, `library.sql`, then 010 and later.
+
+## Files
+
+- The Files page (`home/#files`) shows the Excel orders and PDFs of the home plans. This folder is public, so the files stand in `files/` locked (AES-GCM) under names that say nothing. Titles and keys are in `public.house_files` (`supabase/026_house_files.sql`), only for people who may use "files".
+- To add or renew a file: `python3 files/seal.py "Kitchen order.xlsx"`, commit the new `.bin`, and put its path, key and size in `public.house_files` in the SQL Editor. Never commit the open file or the key.
