@@ -156,7 +156,7 @@
     }
     async function fromPost(link, name) {
       let p, page; const stay = () => top().v === 'web', other = why => { if (stay()) go('post', { from: name, link, why, text: p && p.text }); };
-      try { page = await S.fetchPage(link); p = post(page); } catch (e) { console.error(e); return other(); }
+      try { page = await S.fetchPage(name === 'TikTok' ? link.replace(/\/photo\/(?=\d)/, '/video/') : link); p = post(page); } catch (e) { console.error(e); return other(/^(TikTok does not|This TikTok)/.test(e.message) ? e.message : ''); }
       if (name === 'Pinterest' && p.link) return { site: p.link }; // the pin leads to the website with the recipe
       if (p.text.length < 60) return other(p.text ? 'The text of this post is too short to hold the recipe.' : '');
       c.say('Reading the recipe…'); let d; try { d = await readText(p.text, { source: 'web', source_url: link.slice(0, 2000) }); } catch (e) { return other(/No recipe/.test(e.message) ? 'The text of this post holds no recipe. It may be in the video, in a comment or on a website.' : e.message); }
