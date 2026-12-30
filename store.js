@@ -157,8 +157,8 @@
       remove: async id => { ok(await sb.from('recipes').delete().eq('id', id)); },
       rate: async (id, stars) => { ok(stars ? await sb.from('ratings').upsert({ recipe_id: id, user_id: s.me, stars }) : await sb.from('ratings').delete().eq('recipe_id', id).eq('user_id', s.me)); },
       learn: async xs => { if (xs.length) ok(await sb.from('ingredient_names').upsert(xs)); },
-      stockSave: async ({ id, en, nl, brand, grp, status, note, counts, swap, frozen, best_before, pack }) => {
-        const x = Object.fromEntries(Object.entries({ en, nl, brand, grp, status, note, counts, swap, frozen, best_before, pack }).filter(e => e[1] !== undefined));
+      stockSave: async ({ id, en, nl, brand, grp, status, note, counts, swap, frozen, best_before, pack, packs }) => {
+        const x = Object.fromEntries(Object.entries({ en, nl, brand, grp, status, note, counts, swap, frozen, best_before, pack, packs }).filter(e => e[1] !== undefined));
         const { data, error } = id ? await sb.from('stock').update(x).eq('id', id).select('id') : await sb.from('stock').insert(x).select('id');
         if (error && error.code === '23505') throw new Error('This name is already on the list.');
         if (!ok({ data, error }).length) throw new Error('This item was removed on the other phone.');

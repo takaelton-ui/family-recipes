@@ -83,21 +83,44 @@
     if (Object.keys(x).length) try { await S.stockSave({ id: s.id, ...x }); Object.assign(s, x); } catch (e) { console.warn(e); return ''; } // the photo itself is safe
     return [day && 'date ' + dayText(day), pack].filter(Boolean).join(', ');
   }
+  // One ingredient, several packs. The rules are in packs.js.
+  const Q = window.Packs, many = () => !!(db.stock || []).length && 'packs' in db.stock[0], atK = k => db.stock.find(x => stockKey(x) === k);
+  const packsOf = s => Q.list(s, stockKey(s), db.foods || []), photoAt = (k, n, side) => (db.foods || []).find(x => x.key === Q.key(k, n, side));
+  const factsOf = xs => { const one = (f, n) => xs.map(i => String((i && i[f]) || '').trim().slice(0, n)).find(Boolean) || ''; return { brand: one('brand', 80), size: one('pack', 60), date: xs.map(i => goodDay(i && i.date)).filter(Boolean).sort()[0] || '' }; };
+  const fill = (p, f) => { p.brand = p.brand || f.brand; if (!p.size || (f.size.length > p.size.length && Q.oneThing(p, f))) p.size = f.size || p.size; if (f.date && (!p.date || f.date < p.date)) p.date = f.date; };
+  const packLine = p => [p.brand, p.size, p.date && 'date ' + dayText(p.date)].filter(Boolean).join(', ');
+  async function putPacks(s, xs, more) { const x = { ...Q.sum(xs), ...more }; await S.stockSave({ id: s.id, ...x }); Object.assign(s, x); }
+  async function movePhoto(from, to) { const o = db.foods.find(x => x.key === from); if (!o) return; await S.foodPhoto(to, o.photo_path); await S.foodPhoto(from, null); db.foods = [...db.foods.filter(x => x.key !== from && x.key !== to), { key: to, photo_path: o.photo_path }]; }
+  // Finds the pack a new photo belongs to, or makes a new one. Everything that was used up before stays used up.
+  function placePack(s, f, wasOut) {
+    const k = stockKey(s), xs = packsOf(s); if (wasOut) xs.forEach(p => { p.out = true; });
+    let p = Q.known(xs, f), old = !!p; if (!p) p = xs.find(y => !y.brand && !y.size && !photoAt(k, y.n));
+    if (!p) { if (xs.length >= Q.MOST) throw new Error('This ingredient already has ' + Q.MOST + ' packs. Remove one first.'); p = { n: Q.next(xs), brand: '', size: '', date: '', out: false }; xs.push(p); }
+    if (p.out) { p.out = false; p.date = ''; } fill(p, f); return { xs, p, old };
+  }
   const extras = e => SIDES.filter(n => e.more[n]);
   const backBox = (e, i) => SIDES.filter(n => !e.more[n]).map(n => `<label class="link file">${icon('photo')}Photo of the ${n}<input type="file" data-back="${i}" data-side="${n}" accept="image/*" capture="environment"></label>`).join('');
-  const newRow = (e, i) => `<li><span class="two-pics"><img alt="Front" src="${e.url}">${extras(e).map(n => `<img alt="${n === 'back' ? 'Back' : 'Side'}" src="${e.more[n].url}">`).join('')}</span><div><b>${esc(e.en || (e.state === 'wait' ? 'Reading the name…' : 'Not added yet'))}</b>${e.state === 'done' ? `<span class="saved">${icon('check')}Saved</span>` : ''}<small>${esc(e.say || '')}</small>${e.facts ? `<small>On the pack: ${esc(e.facts)}</small>` : ''}${e.bsay ? `<small>${esc(e.bsay)}</small>` : ''}${backBox(e, i)}${e.state === 'done' ? `<div><button class="link" data-do="newfix" data-i="${i}">Open</button>${e.made ? `<button class="link" data-do="newundo" data-i="${i}">Remove</button>` : ''}</div>` : e.state === 'fail' ? `<div><button class="link" data-do="newagain" data-i="${i}">Try again</button><button class="link" data-do="newtype" data-i="${i}">Type the name</button></div>` : ''}</div></li>`;
-  const newDone = () => { const n = newq.filter(e => e.state === 'done').length, w = newq.filter(e => e.state === 'wait').length; return n || w ? `<p role="status"><b>${w ? 'Reading ' + w + (w === 1 ? ' photo…' : ' photos…') : n + (n === 1 ? ' ingredient saved' : ' ingredients saved')}</b>${w ? '' : '. Take the next photo, or tap Done.'}</p>${n && !w ? '<button class="btn" data-do="newdone">Done</button>' : ''}` : ''; };
+  const newRow = (e, i) => `<li><span class="two-pics"><img alt="Front" src="${e.url}">${extras(e).map(n => `<img alt="${n === 'back' ? 'Back' : 'Side'}" src="${e.more[n].url}">`).join('')}</span><div><b>${esc(e.en || (e.state === 'wait' ? 'Reading the name…' : 'Not added yet'))}</b>${e.state === 'done' ? `<span class="saved">${icon('check')}Saved</span>` : ''}<small>${esc(e.say || '')}</small>${e.facts ? `<small>On the pack: ${esc(e.facts)}</small>` : ''}${e.bsay ? `<small>${esc(e.bsay)}</small>` : ''}${backBox(e, i)}${e.state === 'done' ? `<div><button class="link" data-do="newfix" data-i="${i}">Open</button> ${extras(e).length && many() ? `<button class="link" data-do="newapart" data-i="${i}">Not the same pack</button>` : ''}${e.made ? `<button class="link" data-do="newundo" data-i="${i}">Remove</button>` : ''}</div>` : e.state === 'fail' ? `<div><button class="link" data-do="newagain" data-i="${i}">Try again</button><button class="link" data-do="newtype" data-i="${i}">Type the name</button></div>` : ''}</div></li>`;
+  const newDone = () => { const n = newq.filter(e => e.state === 'done').length, w = newq.filter(e => e.state === 'wait').length; return n || w ? `<p role="status"><b>${w ? 'Reading ' + w + (w === 1 ? ' photo…' : ' photos…') : n + (n === 1 ? ' product saved' : ' products saved')}</b>${w ? '' : '. Take the next photo, or tap Done.'}</p>${n && !w ? '<button class="btn" data-do="newdone">Done</button>' : ''}` : ''; };
   const newList = () => newq.map((e, i) => [e, i]).filter(x => x[0].state !== 'gone').reverse().map(x => newRow(...x)).join('');
   const drawNew = () => { const b = $('#newlist'); if (b) { b.innerHTML = newList(); $('#newdone').innerHTML = newDone(); } };
   async function addOne(e) {
     e.state = 'wait'; e.say = ''; drawNew();
     try {
-      if (!e.en) { const i = (await lookAt(e.file, ...extras(e).map(n => e.more[n].file)))[0]; e.read = i; if (!i || !(i.en || i.nl)) { e.state = 'fail'; e.say = 'The name could not be read. Add a photo of the back, or try again closer by.'; return drawNew(); } const m = P.exact(i.en || '') || P.exact(i.nl || ''), up = t => t.trim().slice(0, 1).toUpperCase() + t.trim().slice(1, 120); e.name = m ? m.en : up(i.en || i.nl); e.nl = m ? m.nl : (i.nl || '').trim().slice(0, 120); e.grp = m ? m.group : P.GROUPS.includes(i.grp) ? i.grp : 'Other'; }
+      if (!e.en) { let i = (await lookAt(e.file, ...extras(e).map(n => e.more[n].file)))[0]; if (e.only) i = { ...i, en: e.only, nl: '' }; e.read = i; if (!i || !(i.en || i.nl)) { e.state = 'fail'; e.say = 'The name could not be read. Add a photo of the back, or try again closer by.'; return drawNew(); } const m = P.exact(i.en || '') || P.exact(i.nl || ''), up = t => t.trim().slice(0, 1).toUpperCase() + t.trim().slice(1, 120); e.name = m ? m.en : up(i.en || i.nl); e.nl = m ? m.nl : (i.nl || '').trim().slice(0, 120); e.grp = m ? m.group : P.GROUPS.includes(i.grp) ? i.grp : 'Other'; }
       const has = db.stock.find(x => stockKey(x) === stockKey({ en: e.name })), k = stockKey({ en: e.name });
       const before = newq.slice(0, newq.indexOf(e)).filter(x => x.state !== 'gone').pop(); // two photos of the same thing after each other are its front and back
-      const side = before && SIDES.find(n => !before.more[n]);
-      if (side && before.state === 'done' && before.en === e.name && !extras(e).length) { before.more[side] = { file: e.file, url: e.url, read: e.read }; e.state = 'gone'; return addBack(before, side); }
+      const side = before && SIDES.find(n => !before.more[n]), was = has && has.status === 'out';
+      if (side && before.state === 'done' && before.en === e.name && !extras(e).length && !e.apart && Q.oneThing(factsOf([before.read, ...extras(before).map(n => before.more[n].read)]), factsOf([e.read]))) { before.more[side] = { file: e.file, url: e.url, read: e.read }; e.state = 'gone'; return addBack(before, side); }
       if (!has) { await S.stockSave({ en: e.name, nl: e.nl, brand: '', grp: e.grp, status: 'in', note: '', counts: itemKey(e.name), swap: '' }); e.made = true; } else if (has.status !== 'in') await S.stockSave({ id: has.id, status: 'in' });
+      if (many() || (e.made && !db.stock.length)) {
+        e.en = e.name; await reload();
+        if (many()) {
+          const s = atK(k), f = factsOf([e.read]), { xs, p, old } = placePack(s, f, was), at = Q.key(k, p.n), kept = !!photoAt(k, p.n); e.n = p.n; e.key = at;
+          if (!kept) { e.path = e.path || await S.addPhoto(e.file); await S.foodPhoto(at, e.path); } await putPacks(s, xs, { status: 'in' }); await reload();
+          e.facts = packLine(p); e.state = 'done'; e.say = [e.nl, e.made ? 'New on your list at home' : old ? (kept ? 'You already had this pack. Your earlier photo is kept' : 'Photo added to this pack') : xs.length > 1 ? 'Added as pack ' + p.n + ' of ' + e.en : 'Photo added'].filter(Boolean).join('. '); return drawNew();
+        }
+      }
       e.en = e.name; if (!e.key) { e.key = k; for (let n = 2; n < 13 && db.foods.some(x => x.key === e.key); n++) e.key = k + ' #' + n; } // another pack of the same ingredient gets a photo of its own
       const old = e.key !== k; e.path = e.path || await S.addPhoto(e.file); await S.foodPhoto(e.key, e.path);
       await reload(); e.facts = await saveFacts(k, [e.read || {}]); e.state = 'done'; e.say = [e.nl, e.made ? 'New on your list at home' : 'Was already on your list. ' + (old ? 'Photo added to the ones you had' : 'Photo added')].filter(Boolean).join('. ');
@@ -110,12 +133,13 @@
       e.bsay = 'Saving the ' + n + '…'; drawNew(); if (e.state !== 'done') { await addOne(e); m.read = m.read || {}; } if (e.state !== 'done') { e.bsay = ''; return drawNew(); }
       m.path = m.path || await S.addPhoto(m.file); await S.foodPhoto(e.key + ' #' + n, m.path); await reload(); e.bsay = word + ' saved'; drawNew();
       if (!m.read && dated()) { e.bsay = word + ' saved. Looking for a date…'; drawNew(); m.read = (await lookAt(m.file).catch(() => []))[0] || {}; }
+      if (many()) { const s = atK(stockKey({ en: e.en })), xs = packsOf(s), p = xs.find(y => y.n === (e.n || 1)); if (p) { fill(p, factsOf([m.read])); await putPacks(s, xs); e.facts = packLine(p); } e.bsay = word + ' saved'; return drawNew(); }
       const f = await saveFacts(stockKey({ en: e.en }), [m.read || {}]); if (f) e.facts = [...new Set([...(e.facts || '').split(', '), ...f.split(', ')])].filter(Boolean).join(', '); e.bsay = word + ' saved';
     } catch (x) { console.warn(x); if (!m.path) { URL.revokeObjectURL(m.url); delete e.more[n]; } e.bsay = 'The photo of the ' + n + ' was not saved. Try it again.'; }
     drawNew();
   }
   function snapBack(e, n, f) { e.more[n] = { file: f, url: URL.createObjectURL(f) }; drawNew(); lane = lane.then(() => addBack(e, n)); }
-  function snapNew(files) { for (const f of [...files].slice(0, 20)) { const e = { file: f, url: URL.createObjectURL(f), state: 'wait', more: {} }; newq.push(e); lane = lane.then(() => addOne(e)); } drawNew(); }
+  function snapNew(files, only) { for (const f of [...files].slice(0, 20)) { const e = { only, file: f, url: URL.createObjectURL(f), state: 'wait', more: {} }; newq.push(e); lane = lane.then(() => addOne(e)); } drawNew(); }
   // Suggestions while typing: after each letter, under the field.
   let picking = false;
   const known = kind => kind === 'used' ? [...usage().by.values()].map(u => u.item) : [...P.all(), ...(db.stock || []).filter(x => !P.exact(x.en))];
@@ -162,10 +186,19 @@
     } catch (e) { await lists().catch(() => {}); throw new Error(n ? n + ' added, then it stopped. Tap the button again for the rest.' : e.message); }
     ui.bill = null; await lists(); ui.shelf = 'home'; ui.iq = ''; stack.pop(); stack.pop(); if (top().v !== 'pantry') go('pantry'); else again(); toast(n + (n === 1 ? ' ingredient' : ' ingredients') + ' in stock');
   }
+  async function joinPack(s, n, to) { // the front photo of pack n becomes the back or side of pack "to"
+    const k = stockKey(s), xs = packsOf(s), p = xs.find(y => y.n === n), q = xs.find(y => y.n === to), side = Q.SIDES.find(d => !photoAt(k, to, d)); if (!p || !q || !side) return;
+    await movePhoto(Q.key(k, n), Q.key(k, to, side)); fill(q, p); await putPacks(s, xs.filter(y => y !== p));
+  }
   // The other packs of the same thing: loose, in paper, in plastic, one or many.
   const packs = k => (db.foods || []).filter(x => x.key.startsWith(k + ' #') && db.photos[x.photo_path]);
   const packName = (k, key) => { const t = key.slice(k.length), n = (t.match(/#(\d+)/) || [])[1], side = (t.match(/ #(back|side)$/) || [])[1]; return n ? 'Pack ' + n + (side ? ', ' + side : '') : side ? side[0].toUpperCase() + side.slice(1) : 'Pack'; };
   const packBox = k => { if (!db.foods) return ''; const xs = packs(k).sort((a, b) => a.key.localeCompare(b.key)), front = ownPhoto(k), open = SIDES.filter(n => !xs.some(x => x.key === k + ' #' + n)); return xs.length || front ? `<section><h2>More photos of the pack</h2>${xs.length ? `<ul class="packs">${xs.map(x => `<li><img alt="${esc(packName(k, x.key))}" loading="lazy" src="${esc(db.photos[x.photo_path])}"><span>${esc(packName(k, x.key))}</span><button class="link" data-do="foodnophoto" data-k="${esc(x.key)}">Remove</button></li>`).join('')}</ul>` : ''}${front ? open.map(n => snap(k + ' #' + n, k, false, 'Add a photo of the ' + n)).join('') : ''}${front && dated() ? `<button class="link" data-do="readpack" data-k="${esc(k)}">Read the date and pack size from the photos</button>` : ''}</section>` : ''; };
+  const packList = s => {
+    const k = stockKey(s), xs = packsOf(s), at = xs.filter(p => !p.out), gone = xs.filter(p => p.out), pic = p => { const f = photoAt(k, p.n), u = f && db.photos[f.photo_path]; return u ? `<img alt="" loading="lazy" src="${esc(u)}">` : `<i>${icon('box')}</i>`; };
+    const row = p => `<li><button data-do="pack" data-n="${p.n}">${pic(p)}<span><b>${esc(Q.title(p))}</b><small${p.date && !p.out && daysTo(p.date) <= 14 ? ' class="why"' : ''}>${esc(p.out ? 'used up' : dateLine({ best_before: p.date }) || 'no date yet')}</small></span></button></li>`;
+    return `<section class="packsof"><h2>Packs at home</h2>${at.length ? `<ul class="packlist">${at.map(row).join('')}</ul>` : '<p class="muted">Other brands and sizes of this ingredient come here, each with its own date.</p>'}<label class="btn second file">${icon('photo')}Add another brand or size<input type="file" data-packof="${esc(s.en)}" accept="image/*" capture="environment"></label><button class="link" data-do="packnew">Add without a photo</button>${xs.some(p => photoAt(k, p.n)) ? '<button class="link" data-do="packread">Read brand, size and date from the photos</button>' : ''}${gone.length ? `<details><summary>Used up (${gone.length})</summary><ul class="packlist">${gone.map(row).join('')}</ul></details>` : ''}</section>`;
+  };
   const stockKey = s => s.en.trim().toLowerCase().slice(0, 120);
   async function takeFood(input) {
     const file = input.files[0], k = input.dataset.food; if (!file) return; if (!db.foods) throw new Error(NEED_SQL);
@@ -409,7 +442,18 @@
         ${links.map((l, i) => `<a class="btn" data-sent="${esc(tag)}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Put ${links.length > 1 ? `part ${i + 1} (${l.n})` : l.n + (l.n === 1 ? ' product' : ' products')} in the AH basket</a>`).join('')}</main>`;
     },
 
-    newfood: () => bar('Add ingredients') + `<main class="page">${db.foods ? `<p>Take a photo of the front. The app reads the name and saves it with the photo. Then add the back and the side if you like: the date and the number in the pack are often there.</p><label class="btn file">${icon('photo')}Take a photo<input type="file" data-new="1" accept="image/*" capture="environment"></label><label class="btn second file">${icon('grid')}Choose photos you already took<input type="file" data-new="1" accept="image/*" multiple></label><p class="muted">The same ingredient in other packaging stays one ingredient, with photos of each pack.</p><div id="newdone">${newDone()}</div><ul class="newlist" id="newlist">${newList()}</ul>` : `<p>${NEED_SQL}</p>`}<h2>From a receipt</h2><p class="muted">One photo of the receipt adds all the food on it.</p><button class="btn second" data-do="receipt">${icon('note')}Read a receipt</button><button class="link" data-do="newform">Type it instead</button></main>`,
+    newfood: () => bar('Add ingredients') + `<main class="page">${db.foods ? `<p>Take a photo of the front. The app reads the name and saves it with the photo. Then add the back and the side if you like: the date and the number in the pack are often there.</p><label class="btn file">${icon('photo')}Take a photo<input type="file" data-new="1" accept="image/*" capture="environment"></label><label class="btn second file">${icon('grid')}Choose photos you already took<input type="file" data-new="1" accept="image/*" multiple></label><p class="muted">Another brand or size of the same ingredient is added to it as its own pack.</p><div id="newdone">${newDone()}</div><ul class="newlist" id="newlist">${newList()}</ul>` : `<p>${NEED_SQL}</p>`}<h2>From a receipt</h2><p class="muted">One photo of the receipt adds all the food on it.</p><button class="btn second" data-do="receipt">${icon('note')}Read a receipt</button><button class="link" data-do="newform">Type it instead</button></main>`,
+
+    pack: ({ id, n }) => {
+      const s = db.stock.find(x => x.id === id), p = s && packsOf(s).find(y => y.n === n), k = s && stockKey(s); if (!p) return bar('Pack') + '<main class="page"><p>This pack was removed.</p></main>';
+      const shot = side => { const f = photoAt(k, n, side), u = f && db.photos[f.photo_path], w = side || 'front', key = Q.key(k, n, side); return `<li>${u ? `<img alt="${w}" src="${esc(u)}">` : `<i>${icon('photo')}</i>`}<span>${w[0].toUpperCase() + w.slice(1)}</span>${snap(key, k, false, u ? 'Change' : 'Add')}${u ? `<button class="link" data-do="foodnophoto" data-k="${esc(key)}">Remove</button>` : ''}</li>`; };
+      const others = packsOf(s).filter(y => y.n !== n && Q.SIDES.some(d => !photoAt(k, y.n, d)) && photoAt(k, y.n)), any = ['', ...Q.SIDES].some(d => photoAt(k, n, d));
+      return bar(s.en) + `<main class="page"><ul class="packs">${['', ...Q.SIDES].map(shot).join('')}</ul>${any ? `<button class="link" data-do="packread" data-n="${n}">Read brand, size and date from the photos</button>` : ''}
+        <form data-form="pack"><label>Brand<input name="brand" maxlength="80" value="${esc(p.brand)}" autocomplete="off"></label><div class="two"><label>In the pack<input name="size" maxlength="60" value="${esc(p.size)}" placeholder="5 x 16 g" autocomplete="off"></label><label>Keeps until<input name="date" type="date" value="${esc(p.date)}"></label></div><button class="btn">Save</button></form>
+        <button class="btn second" data-do="packout">${p.out ? 'We have this pack again' : 'This pack is used up'}</button>
+        ${photoAt(k, n) && !photoAt(k, n, 'back') && !photoAt(k, n, 'side') && others.length ? `<section><h2>Not a separate pack?</h2><p class="muted">When this photo shows the back or side of another pack, put them together.</p>${others.map(y => `<button class="link" data-do="packjoin" data-to="${y.n}">It belongs to ${esc(Q.title(y))}</button>`).join('')}</section>` : ''}
+        <button class="btn plain" data-do="packdrop">Remove this pack</button></main>`;
+    },
 
     receipt: a => bar('From a receipt') + `<main class="page">${a.busy ? '<p role="status">Reading the receipt… this can take half a minute.</p>' : ui.bill ? billRows() : `<p>Take a photo of the receipt, straight from above. For a long one, use more photos. A screenshot or PDF of the receipt in the AH app works too.</p><label class="btn file">${icon('photo')}Take a photo<input type="file" data-receipt="1" accept="image/*" capture="environment"></label><label class="btn second file">${icon('grid')}Choose photos or a PDF<input type="file" data-receipt="1" accept="image/*,application/pdf" multiple></label><p class="muted">Google AI reads the receipt. The app does not save the receipt itself. If your card or Bonus number is on it, fold or cover that part first.</p>`}</main>`,
 
@@ -417,12 +461,12 @@
       const s = (db.stock || []).find(x => x.id === id) || { en: name || '', nl: name ? T.toDutch(name) : '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '' };
       if (id && !s.id) return bar('Ingredient') + '<main class="page"><p>This item was removed.</p></main>';
       const all = P.all().map(x => x.en).sort((a, b) => a.localeCompare(b)), show = v => v ? (P.exact(v) || { en: v }).en : '', ks = s.id ? [itemKey(s.counts), itemKey(s.swap)] : [], rs = [...new Set(ks.flatMap(k => (usage().by.get(k) || { ids: [] }).ids))].map(i => db.recipes.find(r => r.id === i));
-      return bar(s.en || 'New at home') + `<main class="page wide">${s.id ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">${icon('swap')}What can replace it</button>${s.id && window.FamilyApps && window.FamilyApps.label && window.FamilyApps.may('labels') ? `<a class="link" style="text-decoration:none" href="${esc(window.FamilyApps.label([{ a: s.en }]))}">${icon('tag')}Print a label</a>` : ''}</div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}">${s.id ? '' : newBox()}<fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
-        <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" data-sug="food" autocomplete="off" required></label><div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>
-        <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>${s.id && 'pack' in s ? `<div class="two"><label>Keeps until<input name="best_before" type="date" value="${esc(s.best_before || '')}"></label><label>In the pack<input name="pack" maxlength="60" value="${esc(s.pack)}" placeholder="5 x 16 g" autocomplete="off"></label></div>` : ''}
+      return bar(s.en || 'New at home') + `<main class="page wide">${s.id ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">${icon('swap')}What can replace it</button>${s.id && window.FamilyApps && window.FamilyApps.label && window.FamilyApps.may('labels') ? `<a class="link" style="text-decoration:none" href="${esc(window.FamilyApps.label([{ a: s.en }]))}">${icon('tag')}Print a label</a>` : ''}</div></div>${many() ? packList(s) : ''}` : ''}<form data-form="stock" data-id="${esc(s.id || '')}">${s.id ? '' : newBox()}<fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
+        <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" data-sug="food" autocomplete="off" required></label>${s.id && many() ? `<label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label>` : `<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>`}
+        <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>${s.id && 'pack' in s && !many() ? `<div class="two"><label>Keeps until<input name="best_before" type="date" value="${esc(s.best_before || '')}"></label><label>In the pack<input name="pack" maxlength="60" value="${esc(s.pack)}" placeholder="5 x 16 g" autocomplete="off"></label></div>` : ''}
         <label>In recipes this is<input name="counts" data-sug="food" autocomplete="off" maxlength="120" value="${esc(show(s.counts))}" placeholder="Same as the name"></label><label>Can also replace<input name="swap" data-sug="food" autocomplete="off" maxlength="120" value="${esc(show(s.swap))}" placeholder="Nothing"></label>${(xs => xs.length ? `<div class="hints"><small>Suggestions</small><div class="tags">${xs.map(x => `<button type="button" data-do="swapfill" data-v="${esc(x.en)}">${esc(x.en)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</button>`).join('')}</div></div>` : '')(Foods.standsIn(itemKey(s.counts) || s.en).slice(0, 6))}
         ${db.meals ? `<label class="check"><input type="checkbox" name="frozen" ${s.frozen ? 'checked' : ''}><span>In the freezer</span></label>` : ''}<label>Note<textarea name="note" rows="2" maxlength="500">${esc(s.note)}</textarea></label><button class="btn">Save</button>${s.id ? '<button type="button" class="btn plain" data-do="stockdrop">Remove from the list</button>' : ''}</form>
-        ${s.id ? packBox(stockKey(s)) + shopBox(itemKey(s.counts) || stockKey(s)) : ''}${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
+        ${s.id ? (many() ? '' : packBox(stockKey(s))) + shopBox(itemKey(s.counts) || stockKey(s)) : ''}${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
     },
 
     import: () => {
@@ -773,6 +817,7 @@
     if (x.dataset.bill) { ui.bill.items[+x.dataset.bill].on = x.checked; const n = ui.bill.items.filter(i => i.on).length, b = $('[data-do=billadd]'); b.disabled = !n; b.textContent = n ? 'Add ' + n + (n === 1 ? ' ingredient' : ' ingredients') : 'Nothing ticked'; return; }
     if (x.dataset.receipt) { const f = [...x.files]; x.value = ''; if (f.length) readBill(f).catch(fail); return; }
     if (x.dataset.back) { const f = x.files[0]; x.value = ''; if (f) snapBack(newq[+x.dataset.back], x.dataset.side, f); return; }
+    if (x.dataset.packof) { const f = [...x.files]; x.value = ''; if (f.length) { go('newfood'); snapNew(f, x.dataset.packof); newq[newq.length - 1].apart = true; } return; }
     if (x.dataset.new) { const f = [...x.files]; x.value = ''; if (f.length) snapNew(f); return; }
     if (x.id === 'newpic') { takeNew(x).catch(fail); return; }
     if (x.dataset.food) { takeFood(x).catch(fail).finally(() => { x.value = ''; }); return; }
@@ -888,6 +933,34 @@
       await navigator.clipboard.writeText(text); toast('Copied the list in Dutch');
     },
     addnew: () => { if (!db.stock) return toast('The database needs the update from Claude first.', true); if (!newq.some(e => e.state === 'wait' || e.state === 'fail')) { newq.forEach(e => URL.revokeObjectURL(e.url)); newq.length = 0; } go('newfood'); },
+    pack: b => go('pack', { id: top().id, n: +b.dataset.n }),
+    packnew: async () => { const s = db.stock.find(x => x.id === top().id), xs = packsOf(s); if (xs.length >= Q.MOST) throw new Error('This ingredient already has ' + Q.MOST + ' packs. Remove one first.'); const n = Q.next(xs); xs.push({ n, brand: '', size: '', date: '', out: false }); await putPacks(s, xs); go('pack', { id: s.id, n }); },
+    packout: async () => {
+      const s = db.stock.find(x => x.id === top().id), xs = packsOf(s), p = xs.find(y => y.n === top().n); p.out = !p.out; const none = xs.every(y => y.out);
+      await putPacks(s, xs, none ? { status: 'out' } : s.status === 'out' ? { status: 'in' } : {}); await reload(); toast(none ? 'That was the last pack. ' + s.en + ' is now out' : p.out ? 'Used up' : 'Back in stock'); return back();
+    },
+    packdrop: async () => {
+      const s = db.stock.find(x => x.id === top().id), n = top().n, k = stockKey(s), xs = packsOf(s), p = xs.find(y => y.n === n); if (!(await ask('Remove this pack?', Q.title(p) + ' and its photos will be removed. ' + s.en + ' stays on the list.', 'Remove', 'Keep it'))) return;
+      const ps = ['', ...Q.SIDES].map(d => photoAt(k, n, d)).filter(Boolean); for (const f of ps) await S.foodPhoto(f.key, null); drop(ps.map(f => f.photo_path)); db.foods = db.foods.filter(f => !ps.includes(f)); await putPacks(s, xs.filter(y => y.n !== n)); await reload(); toast('Pack removed'); return back();
+    },
+    packjoin: async b => { const s = db.stock.find(x => x.id === top().id); await joinPack(s, top().n, +b.dataset.to); await reload(); toast('Put together'); return back(); },
+    packread: async b => {
+      const s = db.stock.find(x => x.id === top().id), k = stockKey(s), only = +b.dataset.n || 0, got = []; toast('Reading the photos…'); let xs = packsOf(s);
+      for (const p of xs.filter(y => !only || y.n === only)) {
+        const fs = []; for (const d of ['', ...Q.SIDES]) { const f = photoAt(k, p.n, d), u = f && db.photos[f.photo_path]; if (u) fs.push(await (await fetch(u)).blob()); } if (!fs.length) continue;
+        const f = factsOf(await lookAt(...fs)); if (f.brand || f.size || f.date) got.push(p.n); fill(p, f);
+      }
+      await putPacks(s, xs);
+      let joined = 0; if (!only) for (const p of [...xs].reverse()) { // a photo that was kept apart, but is the back of the pack before it
+        const to = photoAt(k, p.n) && !Q.SIDES.some(d => photoAt(k, p.n, d)) && p.brand && packsOf(s).find(y => y.n < p.n && y.brand && !y.out === !p.out && photoAt(k, y.n) && Q.SIDES.some(d => !photoAt(k, y.n, d)) && Q.oneThing(y, p)); if (to) { await joinPack(s, p.n, to.n); joined++; }
+      }
+      await reload(); again(); toast(got.length ? 'Read ' + (got.length === 1 ? 'one pack' : got.length + ' packs') + (joined ? ', and put photos of the same pack together' : '') + '. Please check.' : 'Nothing could be read. Add a photo of the side that shows it.', !got.length);
+    },
+    newapart: async b => {
+      const e = newq[+b.dataset.i], side = extras(e).pop(), m = e.more[side], s = atK(stockKey({ en: e.en })), k = stockKey(s), xs = packsOf(s), n = Q.next(xs), f = factsOf([m.read]);
+      await movePhoto(e.key + ' #' + side, Q.key(k, n)); xs.push({ n, ...f, out: false }); await putPacks(s, xs); delete e.more[side]; e.bsay = '';
+      newq.push({ file: m.file, url: m.url, more: {}, state: 'done', en: e.en, name: e.en, key: Q.key(k, n), n, read: m.read, path: m.path, facts: packLine({ ...f }), say: 'Now pack ' + n + ' of ' + e.en }); await reload(); drawNew();
+    },
     readpack: async b => {
       const k = b.dataset.k, xs = (db.foods || []).filter(x => (x.key === k || x.key.startsWith(k + ' #')) && db.photos[x.photo_path]).slice(0, 6); toast('Reading the photos…');
       const fs = await Promise.all(xs.map(async x => (await fetch(db.photos[x.photo_path])).blob())), t = await saveFacts(k, await lookAt(...fs)); await lists(); again(); toast(t ? 'Found: ' + t : 'No date or pack size could be read. Add a photo of the side that shows it.', !t);
@@ -1133,14 +1206,15 @@
       await S.groceriesSave([{ key, en: en.slice(0, 120), nl: nl.slice(0, 120), grp: m ? m.group : 'Other', amount: [i.amount, i.unit].filter(Boolean).join(' ').slice(0, 60), wanted: true, done: false, hidden: false }]);
       await lists(); again(); $('[name=line]').focus();
     },
+    pack: async f => { const s = db.stock.find(x => x.id === top().id), xs = packsOf(s), p = xs.find(y => y.n === top().n), v = k => f.elements[k].value.trim(); if (!p) return back(); Object.assign(p, { brand: v('brand'), size: v('size'), date: f.elements.date.value || '' }); await putPacks(s, xs); dirty = false; await reload(); toast('Saved'); return back(); },
     stock: async f => {
       const v = k => f.elements[k].value.trim(), en = v('en'); if (!en) { toast('Fill in the name.', true); return; }
-      const x = { en, nl: v('nl') || T.toDutch(en), brand: v('brand'), grp: v('grp'), status: f.elements.status.value, note: v('note'), counts: itemKey(v('counts') || en), swap: itemKey(v('swap')) };
+      const x = { en, nl: v('nl') || T.toDutch(en), brand: f.elements.brand ? v('brand') : undefined, grp: v('grp'), status: f.elements.status.value, note: v('note'), counts: itemKey(v('counts') || en), swap: itemKey(v('swap')) };
       const m = P.exact(x.counts); if (m && x.grp === 'Other') x.grp = m.group;
       if (f.elements.frozen) x.frozen = f.elements.frozen.checked;
       if (f.elements.pack) { x.pack = v('pack'); x.best_before = f.elements.best_before.value || null; }
       if (f.dataset.id) x.id = f.dataset.id; const was = x.id && db.stock.find(s => s.id === x.id); await S.stockSave(x);
-      const pic = was && stockKey(was) !== stockKey(x) && (db.foods || []).find(y => y.key === stockKey(was)); if (pic) { await S.foodPhoto(stockKey(x), pic.photo_path); await S.foodPhoto(pic.key, null); } // the photo moves along with a new name
+      const pic = was && stockKey(was) !== stockKey(x) && (db.foods || []).find(y => y.key === stockKey(was)); if (pic) { await S.foodPhoto(stockKey(x), pic.photo_path); await S.foodPhoto(pic.key, null); } if (was && stockKey(was) !== stockKey(x)) for (const y of packs(stockKey(was))) await movePhoto(y.key, stockKey(x) + y.key.slice(stockKey(was).length)); // the photo moves along with a new name
       const good = x.id || await saveNew(stockKey(x)); dirty = false; await reload(); ui.shelf = 'home'; toast(good ? 'Saved ' + en : en + ' is saved, but the photo is not. Add it from the list.', !good); return back();
     },
     item: async f => {
