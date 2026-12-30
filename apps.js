@@ -51,5 +51,5 @@ a.who{align-self:flex-start;min-height:52px;font-weight:500;text-decoration:unde
   }
   addEventListener('pageshow', e => { if (e.persisted) { const x = document.querySelector('family-apps'); if (x) x.shadowRoot.querySelector('button').click(); } });
   window.FamilyApps = { list: LIST, icon: ICON, open, sync, forget, label, may: id => !Array.isArray(menu?.apps) || menu.apps.some(a => a.id === id) };
-  { const s = document.createElement('script'); s.src = '/family-recipes/feedback.js?v=1fedc0db'; s.async = true; document.head.append(s); } // the Feedback button in every app
+  { const s = document.createElement('script'); s.src = '/family-recipes/feedback.js?v=42add3ff'; s.async = true; document.head.append(s); } // the Feedback button in every app
 })();

@@ -18,12 +18,28 @@
 
   // ---------- the button: a narrow tab in the margin on the right, so it never covers what you read ----------
   function show(c) {
-    if (c) sb = c; if (tab || !signedIn()) return;
+    if (c) { sb = c; news(); } if (tab || !signedIn()) return;
     tab = document.createElement('family-feedback'); const r = tab.attachShadow({ mode: 'open' });
     r.innerHTML = '<style>:host{all:initial;position:fixed;right:0;top:46%;z-index:5}button{writing-mode:vertical-rl;min-width:24px;height:104px;padding:0 4px;border:1px solid #d8a04a;border-right:0;background:#14342B;color:#fff;font:600 13px/16px Figtree,system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;border-radius:8px 0 0 8px}button:focus-visible{outline:3px solid #d8a04a;outline-offset:2px}@media(min-width:900px){button{min-width:34px;height:120px;font-size:15px}}@media print{:host{display:none!important}}</style><button>Feedback</button>';
     r.querySelector('button').onclick = form; document.body.append(tab);
   }
-  function hide() { sb = null; if (tab) tab.remove(); tab = null; }
+  function hide() { sb = null; asked = 0; document.querySelector('family-feedback-news')?.remove(); if (tab) tab.remove(); tab = null; }
+
+  // ---------- an answer to what you sent: shown once on every phone, the next time you open an app ----------
+  const SEEN = 'family-feedback-seen', mark = f => f.id + ':' + f.status + ':' + f.answer;
+  const seen = v => { try { if (v) localStorage.setItem(SEEN, JSON.stringify(v.slice(-200))); else return JSON.parse(localStorage.getItem(SEEN)) || []; } catch { /* no storage */ } return []; };
+  let asked = 0;
+  async function news() {
+    if (Date.now() - asked < 6e5 || document.querySelector('family-feedback-news') || /\/feedback\//.test(location.pathname)) return; asked = Date.now();
+    try {
+      const { data } = await sb.auth.getSession(); if (!data?.session) return;
+      const r = await sb.from('feedback').select('id,kind,body,answer,status').eq('who', data.session.user.id).order('created_at', { ascending: false }).limit(50); if (r.error) return;
+      const old = seen(), xs = r.data.filter(f => (f.answer || f.status === 'done') && !old.includes(mark(f))); if (!xs.length) return;
+      const host = document.createElement('family-feedback-news'), s = host.attachShadow({ mode: 'open' }), short = t => t.length > 110 ? t.slice(0, 110) + '…' : t;
+      s.innerHTML = `<style>:host{all:initial;position:fixed;z-index:2147482000;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top))}*{box-sizing:border-box}.c{max-width:560px;max-height:70vh;overflow:auto;margin:auto;background:#fff;color:#171112;border:1px solid #c9973f;border-radius:16px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.28);font:400 17px/1.45 Figtree,system-ui,-apple-system,sans-serif;display:grid;gap:12px}h2{margin:0;font:500 24px/1.15 "Bodoni Moda",Didot,"Bodoni 72",Georgia,serif}p{margin:0;overflow-wrap:anywhere}.q{color:#5f5a57;font-size:15px}.a{white-space:pre-wrap}.i{display:grid;gap:4px}.i+.i{border-top:1px solid #e5e2dc;padding-top:12px}.g{display:flex;gap:10px}button,a{min-height:48px;padding:0 20px;border-radius:10px;border:1px solid #14342B;background:#14342B;color:#fff;font:600 17px Figtree,system-ui,sans-serif;cursor:pointer;display:grid;place-items:center;text-decoration:none}a{background:#fff;color:#171112;border-color:#bdb8b1}:focus-visible{outline:3px solid #c9973f;outline-offset:2px}@media print{:host{display:none!important}}</style><div class="c" role="status"><h2>${xs.length === 1 ? 'Answer to your feedback' : 'Answers to your feedback'}</h2>${xs.slice(0, 5).map(f => `<div class="i"><p class="q">You wrote: ${esc(short(f.body))}</p>${f.answer ? `<p class="a">${esc(f.answer)}</p>` : ''}${f.status === 'done' ? '<p><b>This is done.</b></p>' : ''}</div>`).join('')}<div class="g"><button>OK</button><a href="${BASE}feedback/">See my feedback</a></div></div>`;
+      s.addEventListener('click', e => { if (e.target.closest('button,a')) { seen([...seen(), ...xs.map(mark)]); host.remove(); } }); document.body.append(host);
+    } catch (e) { console.warn('No answers fetched', e); }
+  }
 
   // ---------- the form, in three steps ----------
   const CSS = `:host{all:initial;position:fixed;inset:0;z-index:2147483100}*{box-sizing:border-box}
@@ -56,11 +72,11 @@ p{margin:0}.err{color:#a32a12}.sum{font-size:15px;color:#5f5a57;overflow-wrap:an
     const q = () => ASK[a.kind] || ['Tell us more', '', 'Your message', 'Picture', 1], back = '<button class="p" data-back>Back</button>', keep = () => store({ kind: a.kind, body: a.body, link: a.link });
     const cancel = '<button class="p" data-x>Cancel</button>';
     function draw(focus) {
-      r.innerHTML = `<style>${CSS}</style><div class="bg"><div class="box" role="dialog" aria-modal="true" aria-label="Send feedback"><header><h2>Send feedback</h2><button class="x" data-x aria-label="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>${a.sent ? '<div class="bye" role="status"><p><b>Thank you, your feedback is sent.</b></p><p>It is on the feedback list of the family apps now.</p><div class="go"><button class="p" data-x>Close</button><button class="w" data-list>See the list</button></div></div>'
+      r.innerHTML = `<style>${CSS}</style><div class="bg"><div class="box" role="dialog" aria-modal="true" aria-label="Send feedback"><header><h2>Send feedback</h2><button class="x" data-x aria-label="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>${a.sent ? `<div class="bye" role="status"><p><b>Thank you, your feedback is sent.</b></p><p>${a.hide ? 'It is on the feedback list of the family apps now.' : 'You see the answer here in the app.'}</p><div class="go"><button class="p" data-x>Close</button><button class="w" data-list>See the list</button></div></div>`
         : `<div class="bar" aria-hidden="true">${[1, 2, 3].map(n => `<i${a.step >= n ? ' class="on"' : ''}></i>`).join('')}</div>`
         + step(1, 'What is it about?', 'Tap the one that fits best.', `<div class="chips">${Object.entries(KINDS).map(([k, l]) => `<button data-kind="${k}" aria-pressed="${a.kind === k}">${l}</button>`).join('')}</div><div class="go">${cancel}</div>`, esc(KINDS[a.kind]))
         + step(2, a.step === 1 ? 'Tell us more' : q()[0], a.step === 1 ? '' : q()[1], `<label class="f">${q()[2]}<textarea maxlength="4000">${esc(a.body)}</textarea></label><div class="f"><span>${q()[3]} (optional)</span>${a.url ? `<div class="pic"><img src="${a.url}" alt="${q()[3]}"><button class="ch" data-nopic>Remove</button></div>` : `<label class="add"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3.500l1.500-2.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.300"/></svg>Add a ${q()[3].toLowerCase()}<input type="file" accept="image/*"></label>`}</div>${q()[4] ? `<label class="f">Link (optional)<input type="url" inputmode="url" autocapitalize="off" autocorrect="off" maxlength="1000" placeholder="https://" value="${esc(a.link)}"></label>` : ''}${a.err ? `<p class="err" role="alert">${esc(a.err)}</p>` : ''}<div class="go">${cancel}${back}<button class="w" data-next${a.body.trim() ? '' : ' disabled'}>Next</button></div>`, esc(a.body.length > 90 ? a.body.slice(0, 90) + '…' : a.body) + (a.url ? ', with a picture' : ''))
-        + step(3, 'Send', 'Tick the box if you do not want us to see your name.', `<label class="c"><input type="checkbox"${a.hide ? ' checked' : ''}><span>Do not show my name</span></label><p class="sum">About: ${esc(NAMES[a.app] || a.app)}${a.page ? ', ' + esc(a.page) : ''}</p>${a.err ? `<p class="err" role="alert">${esc(a.err)}</p>` : ''}<div class="go">${cancel}${back}<button class="w" data-send${a.busy ? ' disabled' : ''}>${a.busy ? 'Sending…' : 'Send'}</button></div>`)}</div></div>`;
+        + step(3, 'Send', 'Tick the box if you do not want us to see your name.', `<label class="c"><input type="checkbox"${a.hide ? ' checked' : ''}><span>Do not show my name. You then get no answer either.</span></label><p class="sum">About: ${esc(NAMES[a.app] || a.app)}${a.page ? ', ' + esc(a.page) : ''}</p>${a.err ? `<p class="err" role="alert">${esc(a.err)}</p>` : ''}<div class="go">${cancel}${back}<button class="w" data-send${a.busy ? ' disabled' : ''}>${a.busy ? 'Sending…' : 'Send'}</button></div>`)}</div></div>`;
       const f = focus && $(focus); if (f) f.focus();
     }
     async function send() {
