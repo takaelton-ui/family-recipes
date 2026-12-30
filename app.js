@@ -69,32 +69,53 @@
   // Photos only: every photo is one product. The name is read, and it is saved with its photo, without a form.
   const newq = ui.newq = []; let lane = Promise.resolve();
   const lookAt = async (...fs) => { const files = []; for (const f of fs.filter(Boolean)) files.push({ type: 'image/jpeg', data: await b64(await S.shrink(f, 1200)) }); return (await S.ai({ look: true, files })).items || []; };
-  const backBox = i => `<label class="link file">${icon('photo')}Photo of the back<input type="file" data-back="${i}" accept="image/*" capture="environment"></label>`;
-  const newRow = (e, i) => `<li><span class="two-pics"><img alt="Front" src="${e.url}">${e.burl ? `<img alt="Back" src="${e.burl}">` : ''}</span><div><b>${esc(e.en || (e.state === 'wait' ? 'Reading the name…' : 'Not added yet'))}</b>${e.state === 'done' ? `<span class="saved">${icon('check')}Saved</span>` : ''}<small>${esc(e.say || '')}</small>${e.burl ? (e.bsay ? `<small>${esc(e.bsay)}</small>` : '') : backBox(i)}${e.state === 'done' ? `<div><button class="link" data-do="newfix" data-i="${i}">Open</button>${e.made ? `<button class="link" data-do="newundo" data-i="${i}">Remove</button>` : ''}</div>` : e.state === 'fail' ? `<div><button class="link" data-do="newagain" data-i="${i}">Try again</button><button class="link" data-do="newtype" data-i="${i}">Type the name</button></div>` : ''}</div></li>`;
+  // The date on a pack and what is in it. Both need two columns in the database.
+  const SIDES = ['back', 'side'], dated = () => !!(db.stock || []).length && 'pack' in db.stock[0];
+  const dayText = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), daysTo = d => Math.round((new Date(d + 'T12:00') - new Date(K.iso(new Date()) + 'T12:00')) / 864e5);
+  const goodDay = d => /^20[2-4]\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d || '') && !isNaN(new Date(d + 'T12:00')) && K.iso(new Date(d + 'T12:00')) === d ? d : '';
+  const soon = s => !!s.best_before && s.status !== 'out' && !s.frozen && daysTo(s.best_before) <= 14;
+  const dateLine = s => !s.best_before ? '' : daysTo(s.best_before) < 0 ? 'date passed on ' + dayText(s.best_before) : 'keeps until ' + dayText(s.best_before);
+  async function saveFacts(k, xs) { // what the photos tell: the earliest date that has not passed counts, because that pack goes first
+    const s = db.stock.find(x => stockKey(x) === k), x = {}; if (!s || !dated()) return '';
+    const day = xs.map(i => goodDay(i.date)).filter(Boolean).sort()[0], pack = xs.map(i => String(i.pack || '').trim().slice(0, 60)).find(Boolean), brand = xs.map(i => String(i.brand || '').trim().slice(0, 120)).find(Boolean);
+    if (day && (!s.best_before || s.status === 'out' || daysTo(s.best_before) < 0 || day < s.best_before)) x.best_before = day;
+    if (pack && !s.pack) x.pack = pack; if (brand && !s.brand) x.brand = brand;
+    if (Object.keys(x).length) try { await S.stockSave({ id: s.id, ...x }); Object.assign(s, x); } catch (e) { console.warn(e); return ''; } // the photo itself is safe
+    return [day && 'date ' + dayText(day), pack].filter(Boolean).join(', ');
+  }
+  const extras = e => SIDES.filter(n => e.more[n]);
+  const backBox = (e, i) => SIDES.filter(n => !e.more[n]).map(n => `<label class="link file">${icon('photo')}Photo of the ${n}<input type="file" data-back="${i}" data-side="${n}" accept="image/*" capture="environment"></label>`).join('');
+  const newRow = (e, i) => `<li><span class="two-pics"><img alt="Front" src="${e.url}">${extras(e).map(n => `<img alt="${n === 'back' ? 'Back' : 'Side'}" src="${e.more[n].url}">`).join('')}</span><div><b>${esc(e.en || (e.state === 'wait' ? 'Reading the name…' : 'Not added yet'))}</b>${e.state === 'done' ? `<span class="saved">${icon('check')}Saved</span>` : ''}<small>${esc(e.say || '')}</small>${e.facts ? `<small>On the pack: ${esc(e.facts)}</small>` : ''}${e.bsay ? `<small>${esc(e.bsay)}</small>` : ''}${backBox(e, i)}${e.state === 'done' ? `<div><button class="link" data-do="newfix" data-i="${i}">Open</button>${e.made ? `<button class="link" data-do="newundo" data-i="${i}">Remove</button>` : ''}</div>` : e.state === 'fail' ? `<div><button class="link" data-do="newagain" data-i="${i}">Try again</button><button class="link" data-do="newtype" data-i="${i}">Type the name</button></div>` : ''}</div></li>`;
   const newDone = () => { const n = newq.filter(e => e.state === 'done').length, w = newq.filter(e => e.state === 'wait').length; return n || w ? `<p role="status"><b>${w ? 'Reading ' + w + (w === 1 ? ' photo…' : ' photos…') : n + (n === 1 ? ' ingredient saved' : ' ingredients saved')}</b>${w ? '' : '. Take the next photo, or tap Done.'}</p>${n && !w ? '<button class="btn" data-do="newdone">Done</button>' : ''}` : ''; };
   const newList = () => newq.map((e, i) => [e, i]).filter(x => x[0].state !== 'gone').reverse().map(x => newRow(...x)).join('');
   const drawNew = () => { const b = $('#newlist'); if (b) { b.innerHTML = newList(); $('#newdone').innerHTML = newDone(); } };
   async function addOne(e) {
     e.state = 'wait'; e.say = ''; drawNew();
     try {
-      if (!e.en) { const i = (await lookAt(e.file, e.bfile))[0]; if (!i || !(i.en || i.nl)) { e.state = 'fail'; e.say = 'The name could not be read. Add a photo of the back, or try again closer by.'; return drawNew(); } const m = P.exact(i.en || '') || P.exact(i.nl || ''), up = t => t.trim().slice(0, 1).toUpperCase() + t.trim().slice(1, 120); e.name = m ? m.en : up(i.en || i.nl); e.nl = m ? m.nl : (i.nl || '').trim().slice(0, 120); e.grp = m ? m.group : 'Other'; }
+      if (!e.en) { const i = (await lookAt(e.file, ...extras(e).map(n => e.more[n].file)))[0]; e.read = i; if (!i || !(i.en || i.nl)) { e.state = 'fail'; e.say = 'The name could not be read. Add a photo of the back, or try again closer by.'; return drawNew(); } const m = P.exact(i.en || '') || P.exact(i.nl || ''), up = t => t.trim().slice(0, 1).toUpperCase() + t.trim().slice(1, 120); e.name = m ? m.en : up(i.en || i.nl); e.nl = m ? m.nl : (i.nl || '').trim().slice(0, 120); e.grp = m ? m.group : P.GROUPS.includes(i.grp) ? i.grp : 'Other'; }
       const has = db.stock.find(x => stockKey(x) === stockKey({ en: e.name })), k = stockKey({ en: e.name });
       const before = newq.slice(0, newq.indexOf(e)).filter(x => x.state !== 'gone').pop(); // two photos of the same thing after each other are its front and back
-      if (before && before.state === 'done' && before.en === e.name && !before.burl && !e.burl) { before.bfile = e.file; before.burl = e.url; before.bsay = 'Saving the back…'; e.state = 'gone'; drawNew(); return addBack(before); }
+      const side = before && SIDES.find(n => !before.more[n]);
+      if (side && before.state === 'done' && before.en === e.name && !extras(e).length) { before.more[side] = { file: e.file, url: e.url, read: e.read }; e.state = 'gone'; return addBack(before, side); }
       if (!has) { await S.stockSave({ en: e.name, nl: e.nl, brand: '', grp: e.grp, status: 'in', note: '', counts: itemKey(e.name), swap: '' }); e.made = true; } else if (has.status !== 'in') await S.stockSave({ id: has.id, status: 'in' });
       e.en = e.name; if (!e.key) { e.key = k; for (let n = 2; n < 13 && db.foods.some(x => x.key === e.key); n++) e.key = k + ' #' + n; } // another pack of the same ingredient gets a photo of its own
       const old = e.key !== k; e.path = e.path || await S.addPhoto(e.file); await S.foodPhoto(e.key, e.path);
-      await reload(); e.state = 'done'; e.say = [e.nl, e.made ? 'New on your list at home' : 'Was already on your list. ' + (old ? 'Photo added to the ones you had' : 'Photo added')].filter(Boolean).join('. ');
+      await reload(); e.facts = await saveFacts(k, [e.read || {}]); e.state = 'done'; e.say = [e.nl, e.made ? 'New on your list at home' : 'Was already on your list. ' + (old ? 'Photo added to the ones you had' : 'Photo added')].filter(Boolean).join('. ');
     } catch (x) { console.warn(x); e.state = 'fail'; e.say = navigator.onLine === false ? 'No internet here. The photo is kept while the app stays open.' : e.en ? 'The name is saved, the photo not yet.' : x.message || 'That did not work.'; if (/already on the list/.test(e.say)) await reload().catch(() => {}); }
     drawNew();
   }
-  async function addBack(e) {
-    try { if (e.state !== 'done') await addOne(e); if (e.state !== 'done') return; e.bpath = e.bpath || await S.addPhoto(e.bfile); await S.foodPhoto(e.key + ' #back', e.bpath); await reload(); e.bsay = 'Front and back are both saved'; }
-    catch (x) { console.warn(x); URL.revokeObjectURL(e.burl); e.burl = ''; e.say = 'The photo of the back was not saved. Try it again.'; }
+  async function addBack(e, n) {
+    const m = e.more[n], word = 'Photo of the ' + n;
+    try {
+      e.bsay = 'Saving the ' + n + '…'; drawNew(); if (e.state !== 'done') { await addOne(e); m.read = m.read || {}; } if (e.state !== 'done') { e.bsay = ''; return drawNew(); }
+      m.path = m.path || await S.addPhoto(m.file); await S.foodPhoto(e.key + ' #' + n, m.path); await reload(); e.bsay = word + ' saved'; drawNew();
+      if (!m.read && dated()) { e.bsay = word + ' saved. Looking for a date…'; drawNew(); m.read = (await lookAt(m.file).catch(() => []))[0] || {}; }
+      const f = await saveFacts(stockKey({ en: e.en }), [m.read || {}]); if (f) e.facts = [...new Set([...(e.facts || '').split(', '), ...f.split(', ')])].filter(Boolean).join(', '); e.bsay = word + ' saved';
+    } catch (x) { console.warn(x); if (!m.path) { URL.revokeObjectURL(m.url); delete e.more[n]; } e.bsay = 'The photo of the ' + n + ' was not saved. Try it again.'; }
     drawNew();
   }
-  function snapBack(e, f) { e.bfile = f; e.bpath = ''; e.burl = URL.createObjectURL(f); e.bsay = 'Saving the back…'; drawNew(); lane = lane.then(() => addBack(e)); }
-  function snapNew(files) { for (const f of [...files].slice(0, 20)) { const e = { file: f, url: URL.createObjectURL(f), state: 'wait' }; newq.push(e); lane = lane.then(() => addOne(e)); } drawNew(); }
+  function snapBack(e, n, f) { e.more[n] = { file: f, url: URL.createObjectURL(f) }; drawNew(); lane = lane.then(() => addBack(e, n)); }
+  function snapNew(files) { for (const f of [...files].slice(0, 20)) { const e = { file: f, url: URL.createObjectURL(f), state: 'wait', more: {} }; newq.push(e); lane = lane.then(() => addOne(e)); } drawNew(); }
   // Suggestions while typing: after each letter, under the field.
   let picking = false;
   const known = kind => kind === 'used' ? [...usage().by.values()].map(u => u.item) : [...P.all(), ...(db.stock || []).filter(x => !P.exact(x.en))];
@@ -143,8 +164,8 @@
   }
   // The other packs of the same thing: loose, in paper, in plastic, one or many.
   const packs = k => (db.foods || []).filter(x => x.key.startsWith(k + ' #') && db.photos[x.photo_path]);
-  const packName = (k, key) => { const t = key.slice(k.length), n = (t.match(/#(\d+)/) || [])[1], back = / #back$/.test(t); return n ? 'Pack ' + n + (back ? ', back' : '') : 'Back'; };
-  const packBox = k => { if (!db.foods) return ''; const xs = packs(k).sort((a, b) => a.key.localeCompare(b.key)), front = ownPhoto(k), back = xs.some(x => x.key === k + ' #back'); return xs.length || front ? `<section><h2>Back and other packs</h2>${xs.length ? `<ul class="packs">${xs.map(x => `<li><img alt="${esc(packName(k, x.key))}" loading="lazy" src="${esc(db.photos[x.photo_path])}"><span>${esc(packName(k, x.key))}</span><button class="link" data-do="foodnophoto" data-k="${esc(x.key)}">Remove</button></li>`).join('')}</ul>` : ''}${front && !back ? snap(k + ' #back', k, false, 'Add a photo of the back') : ''}</section>` : ''; };
+  const packName = (k, key) => { const t = key.slice(k.length), n = (t.match(/#(\d+)/) || [])[1], side = (t.match(/ #(back|side)$/) || [])[1]; return n ? 'Pack ' + n + (side ? ', ' + side : '') : side ? side[0].toUpperCase() + side.slice(1) : 'Pack'; };
+  const packBox = k => { if (!db.foods) return ''; const xs = packs(k).sort((a, b) => a.key.localeCompare(b.key)), front = ownPhoto(k), open = SIDES.filter(n => !xs.some(x => x.key === k + ' #' + n)); return xs.length || front ? `<section><h2>More photos of the pack</h2>${xs.length ? `<ul class="packs">${xs.map(x => `<li><img alt="${esc(packName(k, x.key))}" loading="lazy" src="${esc(db.photos[x.photo_path])}"><span>${esc(packName(k, x.key))}</span><button class="link" data-do="foodnophoto" data-k="${esc(x.key)}">Remove</button></li>`).join('')}</ul>` : ''}${front ? open.map(n => snap(k + ' #' + n, k, false, 'Add a photo of the ' + n)).join('') : ''}${front && dated() ? `<button class="link" data-do="readpack" data-k="${esc(k)}">Read the date and pack size from the photos</button>` : ''}</section>` : ''; };
   const stockKey = s => s.en.trim().toLowerCase().slice(0, 120);
   async function takeFood(input) {
     const file = input.files[0], k = input.dataset.food; if (!file) return; if (!db.foods) throw new Error(NEED_SQL);
@@ -188,7 +209,7 @@
   };
   const sayMiss = r => { if (!r.ingredients.some(i => !i.head)) return ''; const n = lacks(r).length; return n ? 'Need ' + n : 'Have all'; };
   const statusPick = s => `<select class="stat ${s.status}" data-stat="${esc(s.id)}" aria-label="Status of ${esc(s.en)}">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  const stockRow = s => `<div class="sk">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s))}<button data-do="stockitem" data-id="${esc(s.id)}"><b>${esc(s.en)}</b><small>${[s.nl && `<span lang="nl">${esc(s.nl)}</span>`, s.brand && esc(s.brand), s.frozen && 'in the freezer'].filter(Boolean).join(', ')}</small>${s.status === 'check' && s.note ? `<small class="why">${esc(s.note)}</small>` : ''}</button>${statusPick(s)}</div>`;
+  const stockRow = s => `<div class="sk">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s))}<button data-do="stockitem" data-id="${esc(s.id)}"><b>${esc(s.en)}</b><small>${[s.nl && `<span lang="nl">${esc(s.nl)}</span>`, s.brand && esc(s.brand), esc(s.pack || ''), s.frozen && 'in the freezer'].filter(Boolean).join(', ')}</small>${s.best_before && s.status !== 'out' ? `<small${soon(s) ? ' class="why"' : ''}>${esc(dateLine(s))}</small>` : ''}${s.status === 'check' && s.note ? `<small class="why">${esc(s.note)}</small>` : ''}</button>${statusPick(s)}</div>`;
   function homeBox(r) {
     if (!stocked() || !r.ingredients.some(i => !i.head)) return '';
     const all = [...usage().of.get(r.id).keys()].filter(k => k !== 'water').length, xs = lacks(r);
@@ -388,7 +409,7 @@
         ${links.map((l, i) => `<a class="btn" data-sent="${esc(tag)}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Put ${links.length > 1 ? `part ${i + 1} (${l.n})` : l.n + (l.n === 1 ? ' product' : ' products')} in the AH basket</a>`).join('')}</main>`;
     },
 
-    newfood: () => bar('Add ingredients') + `<main class="page">${db.foods ? `<p>Take a photo of the front. The app reads the name and saves it with the photo. Then add the back if you like.</p><label class="btn file">${icon('photo')}Take a photo<input type="file" data-new="1" accept="image/*" capture="environment"></label><label class="btn second file">${icon('grid')}Choose photos you already took<input type="file" data-new="1" accept="image/*" multiple></label><p class="muted">The same ingredient in other packaging stays one ingredient, with photos of each pack.</p><div id="newdone">${newDone()}</div><ul class="newlist" id="newlist">${newList()}</ul>` : `<p>${NEED_SQL}</p>`}<h2>From a receipt</h2><p class="muted">One photo of the receipt adds all the food on it.</p><button class="btn second" data-do="receipt">${icon('note')}Read a receipt</button><button class="link" data-do="newform">Type it instead</button></main>`,
+    newfood: () => bar('Add ingredients') + `<main class="page">${db.foods ? `<p>Take a photo of the front. The app reads the name and saves it with the photo. Then add the back and the side if you like: the date and the number in the pack are often there.</p><label class="btn file">${icon('photo')}Take a photo<input type="file" data-new="1" accept="image/*" capture="environment"></label><label class="btn second file">${icon('grid')}Choose photos you already took<input type="file" data-new="1" accept="image/*" multiple></label><p class="muted">The same ingredient in other packaging stays one ingredient, with photos of each pack.</p><div id="newdone">${newDone()}</div><ul class="newlist" id="newlist">${newList()}</ul>` : `<p>${NEED_SQL}</p>`}<h2>From a receipt</h2><p class="muted">One photo of the receipt adds all the food on it.</p><button class="btn second" data-do="receipt">${icon('note')}Read a receipt</button><button class="link" data-do="newform">Type it instead</button></main>`,
 
     receipt: a => bar('From a receipt') + `<main class="page">${a.busy ? '<p role="status">Reading the receipt… this can take half a minute.</p>' : ui.bill ? billRows() : `<p>Take a photo of the receipt, straight from above. For a long one, use more photos. A screenshot or PDF of the receipt in the AH app works too.</p><label class="btn file">${icon('photo')}Take a photo<input type="file" data-receipt="1" accept="image/*" capture="environment"></label><label class="btn second file">${icon('grid')}Choose photos or a PDF<input type="file" data-receipt="1" accept="image/*,application/pdf" multiple></label><p class="muted">Google AI reads the receipt. The app does not save the receipt itself. If your card or Bonus number is on it, fold or cover that part first.</p>`}</main>`,
 
@@ -398,7 +419,7 @@
       const all = P.all().map(x => x.en).sort((a, b) => a.localeCompare(b)), show = v => v ? (P.exact(v) || { en: v }).en : '', ks = s.id ? [itemKey(s.counts), itemKey(s.swap)] : [], rs = [...new Set(ks.flatMap(k => (usage().by.get(k) || { ids: [] }).ids))].map(i => db.recipes.find(r => r.id === i));
       return bar(s.en || 'New at home') + `<main class="page wide">${s.id ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">${icon('swap')}What can replace it</button>${s.id && window.FamilyApps && window.FamilyApps.label && window.FamilyApps.may('labels') ? `<a class="link" style="text-decoration:none" href="${esc(window.FamilyApps.label([{ a: s.en }]))}">${icon('tag')}Print a label</a>` : ''}</div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}">${s.id ? '' : newBox()}<fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
         <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" data-sug="food" autocomplete="off" required></label><div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>
-        <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+        <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>${s.id && 'pack' in s ? `<div class="two"><label>Keeps until<input name="best_before" type="date" value="${esc(s.best_before || '')}"></label><label>In the pack<input name="pack" maxlength="60" value="${esc(s.pack)}" placeholder="5 x 16 g" autocomplete="off"></label></div>` : ''}
         <label>In recipes this is<input name="counts" data-sug="food" autocomplete="off" maxlength="120" value="${esc(show(s.counts))}" placeholder="Same as the name"></label><label>Can also replace<input name="swap" data-sug="food" autocomplete="off" maxlength="120" value="${esc(show(s.swap))}" placeholder="Nothing"></label>${(xs => xs.length ? `<div class="hints"><small>Suggestions</small><div class="tags">${xs.map(x => `<button type="button" data-do="swapfill" data-v="${esc(x.en)}">${esc(x.en)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</button>`).join('')}</div></div>` : '')(Foods.standsIn(itemKey(s.counts) || s.en).slice(0, 6))}
         ${db.meals ? `<label class="check"><input type="checkbox" name="frozen" ${s.frozen ? 'checked' : ''}><span>In the freezer</span></label>` : ''}<label>Note<textarea name="note" rows="2" maxlength="500">${esc(s.note)}</textarea></label><button class="btn">Save</button>${s.id ? '<button type="button" class="btn plain" data-do="stockdrop">Remove from the list</button>' : ''}</form>
         ${s.id ? packBox(stockKey(s)) + shopBox(itemKey(s.counts) || stockKey(s)) : ''}${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
@@ -592,9 +613,9 @@
     const q = T.norm(ui.iq), box = $('#items');
     if (!db.stock) { box.innerHTML = '<p>The database needs the update from Claude first (the SQL file in the chat). Your recipes keep working.</p>'; return; }
     if (!db.stock.length) { box.innerHTML = '<p>Nothing here yet. Use Add new, or open a recipe and tap what you have.</p>'; return; }
-    const is = (s, k) => k === 'nophoto' ? !seen(itemKey(s.counts) || stockKey(s), stockKey(s)) : k === 'frozen' ? !!s.frozen && s.status !== 'out' : s.status === k, n = k => db.stock.filter(s => is(s, k)).length; if (ui.state && !n(ui.state)) ui.state = '';
+    const is = (s, k) => k === 'nophoto' ? !seen(itemKey(s.counts) || stockKey(s), stockKey(s)) : k === 'frozen' ? !!s.frozen && s.status !== 'out' : k === 'soon' ? soon(s) : s.status === k, n = k => db.stock.filter(s => is(s, k)).length; if (ui.state && !n(ui.state)) ui.state = '';
     const xs = db.stock.filter(s => (!ui.state || is(s, ui.state)) && (!q || q.split(' ').every(w => hits(T.norm([s.en, s.nl, s.brand].join(' ')), w))));
-    box.innerHTML = `<div class="tags states" role="group" aria-label="Status">${['', 'frozen', 'low', 'out', 'check', 'nophoto'].filter(k => !k || n(k)).map(k => `<button data-do="state" data-k="${k}" aria-pressed="${ui.state === k}">${k === 'nophoto' ? 'No photo' : k === 'frozen' ? 'Freezer' : k ? STATUS[k] : 'All'}<small>${k ? n(k) : db.stock.length}</small></button>`).join('')}</div>` +
+    box.innerHTML = `<div class="tags states" role="group" aria-label="Status">${['', 'soon', 'frozen', 'low', 'out', 'check', 'nophoto'].filter(k => !k || n(k)).map(k => `<button data-do="state" data-k="${k}" aria-pressed="${ui.state === k}">${k === 'nophoto' ? 'No photo' : k === 'frozen' ? 'Freezer' : k === 'soon' ? 'Use first' : k ? STATUS[k] : 'All'}<small>${k ? n(k) : db.stock.length}</small></button>`).join('')}</div>` +
       (P.GROUPS.map(g => { const in_ = xs.filter(s => (P.GROUPS.includes(s.grp) ? s.grp : 'Other') === g).sort((a, b) => a.en.localeCompare(b.en)); return in_.length ? `<section class="grp"><h2>${g}</h2><div>${in_.map(stockRow).join('')}</div></section>` : ''; }).join('') || '<p>Nothing found. Use Add new to put it on the list.</p>');
   }
 
@@ -751,7 +772,7 @@
     if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
     if (x.dataset.bill) { ui.bill.items[+x.dataset.bill].on = x.checked; const n = ui.bill.items.filter(i => i.on).length, b = $('[data-do=billadd]'); b.disabled = !n; b.textContent = n ? 'Add ' + n + (n === 1 ? ' ingredient' : ' ingredients') : 'Nothing ticked'; return; }
     if (x.dataset.receipt) { const f = [...x.files]; x.value = ''; if (f.length) readBill(f).catch(fail); return; }
-    if (x.dataset.back) { const f = x.files[0]; x.value = ''; if (f) snapBack(newq[+x.dataset.back], f); return; }
+    if (x.dataset.back) { const f = x.files[0]; x.value = ''; if (f) snapBack(newq[+x.dataset.back], x.dataset.side, f); return; }
     if (x.dataset.new) { const f = [...x.files]; x.value = ''; if (f.length) snapNew(f); return; }
     if (x.id === 'newpic') { takeNew(x).catch(fail); return; }
     if (x.dataset.food) { takeFood(x).catch(fail).finally(() => { x.value = ''; }); return; }
@@ -867,13 +888,17 @@
       await navigator.clipboard.writeText(text); toast('Copied the list in Dutch');
     },
     addnew: () => { if (!db.stock) return toast('The database needs the update from Claude first.', true); if (!newq.some(e => e.state === 'wait' || e.state === 'fail')) { newq.forEach(e => URL.revokeObjectURL(e.url)); newq.length = 0; } go('newfood'); },
+    readpack: async b => {
+      const k = b.dataset.k, xs = (db.foods || []).filter(x => (x.key === k || x.key.startsWith(k + ' #')) && db.photos[x.photo_path]).slice(0, 6); toast('Reading the photos…');
+      const fs = await Promise.all(xs.map(async x => (await fetch(db.photos[x.photo_path])).blob())), t = await saveFacts(k, await lookAt(...fs)); await lists(); again(); toast(t ? 'Found: ' + t : 'No date or pack size could be read. Add a photo of the side that shows it.', !t);
+    },
     newdone: () => { ui.shelf = 'home'; ui.iq = ''; ui.state = ''; back(); },
     receipt: () => { ui.bill = null; go('receipt'); }, billadd: () => addBill(),
     newform: () => { clearPic(); if (ui.shelf !== 'home') go('item', { k: '' }); else go('stockitem', { id: '', name: (P.exact(ui.iq) || { en: '' }).en }); },
     newfix: b => { const s = db.stock.find(x => stockKey(x) === stockKey({ en: newq[+b.dataset.i].en })); if (s) go('stockitem', { id: s.id }); else toast('This item is no longer on the list.', true); },
     newagain: b => { const e = newq[+b.dataset.i]; lane = lane.then(() => addOne(e)); return lane; },
     newtype: b => { const e = newq[+b.dataset.i]; clearPic(); ui.newpic = { file: e.file, url: URL.createObjectURL(e.file), say: 'Please type the name.' }; e.state = 'gone'; go('stockitem', { id: '', name: '' }); },
-    newundo: async b => { const e = newq[+b.dataset.i], k = stockKey({ en: e.en }), s = db.stock.find(x => stockKey(x) === k); if (s) await S.stockDrop(s.id); if (e.path) { await S.foodPhoto(e.key, null); drop([e.path]); } if (e.bpath) { await S.foodPhoto(e.key + ' #back', null); drop([e.bpath]); } e.state = 'gone'; await reload(); drawNew(); toast(e.en + ' removed'); }, stockitem: b => go('stockitem', { id: b.dataset.id }),
+    newundo: async b => { const e = newq[+b.dataset.i], k = stockKey({ en: e.en }), s = db.stock.find(x => stockKey(x) === k); if (s) await S.stockDrop(s.id); if (e.path) { await S.foodPhoto(e.key, null); drop([e.path]); } for (const n of extras(e)) if (e.more[n].path) { await S.foodPhoto(e.key + ' #' + n, null); drop([e.more[n].path]); } e.state = 'gone'; await reload(); drawNew(); toast(e.en + ' removed'); }, stockitem: b => go('stockitem', { id: b.dataset.id }),
     unshop: async b => { const { k, id } = b.dataset; if (id) await S.shopDrop(id); else await S.ahDrop(k); await lists(); again(); toast('Link removed'); },
     swapfill: b => { const f = b.closest('form').elements.swap; f.value = b.dataset.v; f.focus({ preventScroll: true }); toast('Tap Save to keep it'); },
     foodnophoto: async b => { const o = db.foods.find(x => x.key === b.dataset.k); await S.foodPhoto(b.dataset.k, null); if (o) drop([o.photo_path]); await lists(); again(); },
@@ -1107,6 +1132,7 @@
       const x = { en, nl: v('nl') || T.toDutch(en), brand: v('brand'), grp: v('grp'), status: f.elements.status.value, note: v('note'), counts: itemKey(v('counts') || en), swap: itemKey(v('swap')) };
       const m = P.exact(x.counts); if (m && x.grp === 'Other') x.grp = m.group;
       if (f.elements.frozen) x.frozen = f.elements.frozen.checked;
+      if (f.elements.pack) { x.pack = v('pack'); x.best_before = f.elements.best_before.value || null; }
       if (f.dataset.id) x.id = f.dataset.id; const was = x.id && db.stock.find(s => s.id === x.id); await S.stockSave(x);
       const pic = was && stockKey(was) !== stockKey(x) && (db.foods || []).find(y => y.key === stockKey(was)); if (pic) { await S.foodPhoto(stockKey(x), pic.photo_path); await S.foodPhoto(pic.key, null); } // the photo moves along with a new name
       const good = x.id || await saveNew(stockKey(x)); dirty = false; await reload(); ui.shelf = 'home'; toast(good ? 'Saved ' + en : en + ' is saved, but the photo is not. Add it from the list.', !good); return back();
