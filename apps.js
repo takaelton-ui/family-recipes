@@ -10,12 +10,13 @@
   ];
   const OFF = ['home']; // Imba Home stays out of the menus for now
   const KEY = 'family-apps-menu', safe = u => /^(\/[^\/]|https:\/\/)/.test(u) && !/["'<> ]/.test(u), esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
+  let todo = 0; // open feedback, for the one who decides
   let menu = null; try { menu = JSON.parse(localStorage.getItem(KEY)); } catch { /* no storage: the standard list */ }
   const rows = () => Array.isArray(menu?.apps) ? menu.apps.filter(a => safe(a.url) && !OFF.includes(a.id)).map(a => [a.id, esc(String(a.name).replace('Home label printer', 'Our Labels')), esc(a.about), a.url, hex(a.color, '#171112'), hex(a.ink, '#ffffff')]) : LIST;
   // Call after signing in. Fetches what this person may see and remembers it on this phone for the menu.
   async function sync(sb) {
     if (window.FamilyFeedback) window.FamilyFeedback.show(sb);
-    try { const { data, error } = await sb.rpc('my_apps'); if (error) { if (/my_apps/.test(error.message)) forget(); return; } menu = data; localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* offline: keep the last list */ }
+    try { const { data, error } = await sb.rpc('my_apps'); if (error) { if (/my_apps/.test(error.message)) forget(); return; } menu = data; localStorage.setItem(KEY, JSON.stringify(data)); if (data?.admin) { const f = await sb.from('feedback').select('id', { count: 'exact', head: true }).eq('status', 'open'); todo = f.error ? 0 : f.count || 0; } } catch { /* offline: keep the last list */ }
   }
   function forget() { menu = null; if (window.FamilyFeedback) window.FamilyFeedback.hide(); try { localStorage.removeItem(KEY); } catch { /* no storage */ } }
   // A link that opens the label printer with these labels ready to check: [{ a: name, b: extra line, place, qr }]
@@ -40,7 +41,7 @@ a.who{align-self:flex-start;min-height:52px;font-weight:500;text-decoration:unde
     if (document.querySelector('family-apps')) return;
     const host = document.createElement('family-apps'), was = document.activeElement, r = host.attachShadow({ mode: 'open' });
     const all = [['front', 'Home', '', '/family-recipes/home/'], ...rows()];
-    r.innerHTML = `<style>${CSS}</style><div class="pg" role="dialog" aria-modal="true" aria-label="Our apps"><button aria-label="Back"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5.500 4.500 12l6.500 6.500"/></svg>Back</button><main>${all.map(([id, name, , url], n) => `<a href="${url}" style="--n:${n}" aria-label="${id === 'front' ? 'Family home' : name}"${id === here ? ' data-here aria-current="page"' : ''}${/^https/.test(url) ? ' target="_blank" rel="noopener"' : ''}>${gem(id, name)}<span><b>${SHORT[id] || name}</b>${id === here ? '<span>You are here</span>' : ''}</span></a>`).join('')}${all.length > 1 ? '' : '<p>No apps have been chosen for you yet.</p>'}${menu?.admin ? `<a class="who" style="--n:${all.length}" href="/family-recipes/people/">Who sees which app</a>` : ''}</main></div>`;
+    r.innerHTML = `<style>${CSS}</style><div class="pg" role="dialog" aria-modal="true" aria-label="Our apps"><button aria-label="Back"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4.500M11 5.500 4.500 12l6.500 6.500"/></svg>Back</button><main>${all.map(([id, name, , url], n) => `<a href="${url}" style="--n:${n}" aria-label="${id === 'front' ? 'Family home' : name}"${id === here ? ' data-here aria-current="page"' : ''}${/^https/.test(url) ? ' target="_blank" rel="noopener"' : ''}>${gem(id, name)}<span><b>${SHORT[id] || name}</b>${id === here ? '<span>You are here</span>' : ''}</span></a>`).join('')}${all.length > 1 ? '' : '<p>No apps have been chosen for you yet.</p>'}${menu?.admin ? `<a class="who" style="--n:${all.length}" href="/family-recipes/people/">Who sees which app</a>` : ''}<a class="who" style="--n:${all.length + 1}" href="/family-recipes/feedback/">${menu?.admin ? 'Feedback list' + (todo ? ` (${todo} open)` : '') : 'My feedback'}</a></main></div>`;
     const flow = document.documentElement.style.overflow; document.documentElement.style.overflow = 'hidden';
     const close = () => { host.remove(); document.documentElement.style.overflow = flow; removeEventListener('keydown', key, true); if (was && was.focus) was.focus(); };
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } if (e.key === 'Tab') { const f = [...r.querySelectorAll('button,a')], at = f.indexOf(r.activeElement), to = e.shiftKey ? at - 1 : at + 1; e.preventDefault(); f[(to + f.length) % f.length].focus(); } };
@@ -50,5 +51,5 @@ a.who{align-self:flex-start;min-height:52px;font-weight:500;text-decoration:unde
   }
   addEventListener('pageshow', e => { if (e.persisted) { const x = document.querySelector('family-apps'); if (x) x.shadowRoot.querySelector('button').click(); } });
   window.FamilyApps = { list: LIST, icon: ICON, open, sync, forget, label, may: id => !Array.isArray(menu?.apps) || menu.apps.some(a => a.id === id) };
-  { const s = document.createElement('script'); s.src = '/family-recipes/feedback.js?v=4da8ef54'; s.async = true; document.head.append(s); } // the Feedback button in every app
+  { const s = document.createElement('script'); s.src = '/family-recipes/feedback.js?v=1fedc0db'; s.async = true; document.head.append(s); } // the Feedback button in every app
 })();
