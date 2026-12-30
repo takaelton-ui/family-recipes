@@ -176,6 +176,10 @@
       oven: async body => { const { data, error } = await sb.functions.invoke('oven', { body }); if (error) { const gone = error.context && error.context.status === 404, e = new Error(gone ? 'The oven link is not set up in Supabase yet.' : /failed to send/i.test(error.message) ? 'The oven part in Supabase could not be reached. Check your connection, and that the function is named oven.' : error.message); e.net = !gone; throw e; } if (data.error) throw new Error(data.error); return data; },
       fetchPage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (d.error) throw new Error(d.error); return d; },
       readRecipe: async body => { const d = ok(await sb.functions.invoke('fetch-page', { body })); if (d.error) throw new Error(d.error); return d.recipe; },
+      readVideo: async file => { // the video goes as it is, not as text
+        const type = /quicktime|mov/i.test(file.type) || /\.mov$/i.test(file.name || '') ? 'video/quicktime' : /webm|3gpp/i.test(file.type) ? file.type.split(';')[0] : 'video/mp4';
+        const d = ok(await sb.functions.invoke('fetch-page', { body: new Blob([file], { type }), headers: { 'Content-Type': type } })); if (d.error) throw new Error(/^The website could not be reached/.test(d.error) ? 'Reading videos needs the update in Supabase first (the function fetch-page in the chat).' : d.error); return d.recipe;
+      },
       ai: async body => { const d = ok(await sb.functions.invoke('fetch-page', { body })); if (d.error) throw new Error(/^This file cannot be read/.test(d.error) ? 'Google AI needs its update in Supabase first (the function fetch-page in the chat).' : d.error); return d; },
       fetchImage: async url => { const d = ok(await sb.functions.invoke('fetch-page', { body: { url } })); if (!(d instanceof Blob)) throw new Error(d.error || 'No picture'); return d; }
     };

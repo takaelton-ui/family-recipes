@@ -543,7 +543,7 @@
     },
 
     scan: () => bar('From a photo or file') + (S.demo ? `<main class="page"><h2>This works in the real app</h2><p>Take a photo of a cookbook page or a handwritten recipe, and Google AI fills in the recipe with the Dutch names.</p></main>`
-      : `<main class="page"><p>One recipe at a time: a cookbook page, a handwritten card, a screenshot, a PDF or a Word document. You can choose several files when the recipe runs over more pages.</p><label class="btn file">${icon('photo')}Take or choose photos<input type="file" id="scan" accept="image/*" multiple></label><label class="btn file second">${icon('paste')}Choose a PDF or Word document<input type="file" id="scanpdf" accept="application/pdf,.pdf,.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" multiple></label><p id="busy" role="status" class="muted"></p><p class="muted">The files go to Google AI to be read. You check the result before it is saved.</p></main>`),
+      : `<main class="page"><p>One recipe at a time: a cookbook page, a handwritten card, a screenshot, a PDF, a Word document or a video. You can choose several files when the recipe runs over more pages.</p><label class="btn file">${icon('photo')}Take or choose photos<input type="file" id="scan" accept="image/*" multiple></label><label class="btn file second">${icon('paste')}Choose a PDF or Word document<input type="file" id="scanpdf" accept="application/pdf,.pdf,.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" multiple></label><label class="btn file second">${icon('grid')}Choose a video<input type="file" id="scanvid" accept="video/*"></label><p id="busy" role="status" class="muted"></p><p class="muted">For a TikTok or Instagram video, save it to your phone first. Google AI watches and listens to it, up to 45 MB. Amounts only come along when they are said or shown.</p><p class="muted">The files go to Google AI to be read. You check the result before it is saved.</p></main>`),
 
     sites: () => {
       const xs = sites(), bad = xs.filter(x => x.why);
@@ -835,6 +835,7 @@
   root.addEventListener('change', e => {
     const x = e.target;
     if (x.dataset.f === 'nl') { const en = field(x.closest('.ir'), 'en'); if (!en.value) { en.value = T.toEnglish(x.value); checkNames(); retitle(x.closest('.ir')); } }
+    if (x.id === 'scanvid' && x.files.length) { watchVideo(x.files[0]).catch(fail).finally(() => { x.value = ''; }); return; }
     if (/^scan(pdf)?$/.test(x.id) && x.files.length) { scan([...x.files]).catch(fail).finally(() => { x.value = ''; }); return; }
     if (x.id === 'pack' && x.files[0]) { openPack(x.files[0]).catch(fail); return; }
     if (x.dataset.stat) { const s = db.stock.find(y => y.id === x.dataset.stat), was = s.status, now = x.value; s.status = now; shelf_ = null; items(); S.stockSave({ id: s.id, status: now }).then(() => toast(s.en + ': ' + STATUS[now])).catch(e => { s.status = was; shelf_ = null; if (top().v === 'pantry') items(); fail(e); }); return; }
@@ -1189,6 +1190,13 @@
     const d = { ...blank(), title: s(r.title, 200) || 'Untitled recipe', category: CATS.includes(r.category) ? r.category : '', cuisine: s(r.cuisine, 60), servings: int(r.servings, 99), minutes: int(r.minutes, 10000), ingredients, steps: X.useTimes((r.steps || []).slice(0, 100).map(x => ({ text: s(x, 5000) })), extra.video_url || (r.times || []).length ? r.times : []).filter(x => x.text), notes: s(r.notes, 20000), ...extra };
     d.warn = 'Google AI filled this in. Compare the amounts with the original before you save.';
     return d;
+  }
+  async function watchVideo(f) {
+    if (f.size > 45e6) throw new Error('This video is ' + Math.round(f.size / 1e6) + ' MB. At most 45 MB works. Cut off a part in Photos with Edit, and try again.');
+    if (navigator.onLine === false) throw new Error('No internet. Try again when you are online.');
+    const at = top(); if (at.busy) return; at.busy = true; $$('.page .btn.file').forEach(b => { b.inert = true; b.style.opacity = '.5'; }); say('Sending and watching the video… this can take two minutes. Keep the app open.');
+    try { const r = await S.readVideo(f); if (top() !== at) return; const link = /^https?:\/\//i.test(at.link || '') ? at.link.slice(0, 2000) : ''; openDraft(fromAI({ ...r, times: [] }, link ? { source: 'web', source_url: link } : { source: 'file' })); dirty = true; }
+    finally { at.busy = false; $$('.page .btn.file').forEach(b => { b.inert = false; b.style.opacity = ''; }); say(''); }
   }
   async function scan(fs) {
     if (fs.length > 8) throw new Error('Choose at most 8 files.');

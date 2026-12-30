@@ -170,7 +170,8 @@
 
     // ---------- posts from social media ----------
     views.post = a => bar('From ' + a.from) + `<main class="page"><p>${a.why ? esc(a.why) : esc(a.from) + ' did not let the app read this post.'} You can still save it in one of these ways:</p>
-      <h2>Copy the text</h2><p class="muted">Open the post, tap “more” to see the whole text, copy it, and paste it here.</p><form data-form="post"><label>The text of the post<textarea id="posttext" rows="9" required>${esc(a.text || '')}</textarea></label><button class="btn">Read the recipe</button><p id="busy" role="status" class="muted"></p></form>
+      <h2>Use the video</h2><p class="muted">Is the recipe said or shown in the video? In ${esc(a.from)}, tap Share, then Save video. Then choose it here. Not every video can be saved.</p><label class="btn file">Choose the video<input type="file" id="scanvid" accept="video/*"></label><p id="busy" role="status" class="muted"></p>
+      <h2>Copy the text</h2><p class="muted">Open the post, tap “more” to see the whole text, copy it, and paste it here.</p><form data-form="post"><label>The text of the post<textarea id="posttext" rows="9" required>${esc(a.text || '')}</textarea></label><button class="btn second">Read the recipe</button></form>
       <h2>Or use screenshots</h2><p class="muted">When the text cannot be copied, or the recipe is only shown in the video, take screenshots of it. Up to 8 at a time.</p><button class="btn second" data-do="scan">Choose screenshots</button>
       ${a.link ? `<p><a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Open the post</a></p>` : ''}</main>`;
     async function readText(text, extra) { // Google AI first, our own reader when that is not available

@@ -1,5 +1,5 @@
 // For signed-in family members only: fetches one recipe page or photo, or lets Google Gemini read a recipe
-// from photos, a PDF, a YouTube video or text, find the time of each step in a video, or estimate nutrition. The key is the secret GEMINI_API_KEY and never leaves the server.
+// from photos, a PDF, a YouTube video, a video file or text, find the time of each step in a video, or estimate nutrition. The key is the secret GEMINI_API_KEY and never leaves the server.
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const PAGE = 5_000_000, PHOTO = 12_000_000;
@@ -170,7 +170,39 @@ async function tiktok(first: URL) {
     } catch (e) { console.error("tiktok", String(e)); }
   }
   console.error("tiktok refused", why, id ? "post found" : "no post in the link");
-  return reply(200, { error: id ? "TikTok does not share the text of this post. It may be private, removed or only for people who are signed in." : "This TikTok link does not lead to a post. Open the post, tap Share, then Copy link." });
+  return reply(200, { error: id ? "TikTok does not share the text of this post with the app." : "This TikTok link does not lead to a post. Open the post, tap Share, then Copy link." });
+}
+
+// A video from the phone: it is handed to Google, watched once, and removed there again.
+const CLIP = 45_000_000, MOVIE: Record<string, string> = { "video/mp4": "video/mp4", "video/quicktime": "video/mov", "video/mov": "video/mov", "video/webm": "video/webm", "video/3gpp": "video/3gpp" };
+async function movie(req: Request, note: Note) {
+  const type = MOVIE[(req.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase()], key = Deno.env.get("GEMINI_API_KEY"), large = "This video is too large. Use a video of up to 45 MB.";
+  if (!type) return reply(200, { error: "This kind of video cannot be read. Use an MP4 or MOV video." });
+  if (!key) return reply(200, { error: "Google AI is not connected yet. Save the key in Supabase as GEMINI_API_KEY." });
+  if (Number(req.headers.get("Content-Length")) > CLIP) return reply(200, { error: large });
+  if (!req.body) return reply(200, { error: "This video is empty." });
+  let bytes; try { bytes = await limited(new Response(req.body), CLIP); } catch (e) { if ((e as Error).message === "size") return reply(200, { error: large }); throw e; }
+  if (!bytes.length) return reply(200, { error: "This video is empty." });
+  const G = "https://generativelanguage.googleapis.com", busy = "Google AI could not take the video. Try again in a minute.";
+  // deno-lint-ignore no-explicit-any
+  let file: any = null;
+  try {
+    const a = await fetch(G + "/upload/v1beta/files", { method: "POST", signal: AbortSignal.timeout(20000), headers: { "x-goog-api-key": key, "Content-Type": "application/json", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(bytes.length), "X-Goog-Upload-Header-Content-Type": type }, body: JSON.stringify({ file: { display_name: "recipe" } }) });
+    const to = a.headers.get("x-goog-upload-url"), why = a.ok ? "" : (await a.text()).slice(0, 300);
+    if (!a.ok || !to || new URL(to).hostname !== "generativelanguage.googleapis.com") { console.error("video start", a.status, why); return reply(200, { error: /api key/i.test(why) || a.status === 401 || a.status === 403 ? "Google AI refused the key. Check GEMINI_API_KEY in Supabase." : busy }); }
+    await a.body?.cancel().catch(() => {});
+    const b = await fetch(to, { method: "POST", signal: AbortSignal.timeout(60000), headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize" }, body: bytes });
+    file = (await b.json().catch(() => ({}))).file; if (!b.ok || !file?.name || !file.uri) { console.error("video upload", b.status); return reply(200, { error: busy }); }
+    for (let n = 0; file.state === "PROCESSING" && n < 20; n++) {
+      await new Promise((ok) => setTimeout(ok, 2000));
+      const s = await fetch(G + "/v1beta/" + file.name, { signal: AbortSignal.timeout(10000), headers: { "x-goog-api-key": key } }), d = await s.json().catch(() => null); if (s.ok && d?.name) file = d;
+    }
+    if (file.state === "FAILED") return reply(200, { error: "Google AI could not open this video. Try another one." });
+    if (file.state === "PROCESSING") return reply(200, { error: "The video takes too long. Try a shorter one." });
+    return await gemini(note, "recipe from a video", [{ fileData: { fileUri: file.uri, mimeType: type } }, { text: "The material is this video. Use what is said and what is written on the screen: amounts are often only shown for a moment. Leave times an empty list." }]);
+  } finally {
+    if (file?.name) await fetch(G + "/v1beta/" + file.name, { method: "DELETE", signal: AbortSignal.timeout(10000), headers: { "x-goog-api-key": key } }).then((r) => r.body?.cancel()).catch((e) => console.error("video not removed", String(e)));
+  }
 }
 
 Deno.serve(async (req) => {
@@ -179,6 +211,7 @@ Deno.serve(async (req) => {
   const who = await fetch(Deno.env.get("SUPABASE_URL") + "/rest/v1/members?select=user_id&limit=1", { headers: { Authorization: req.headers.get("Authorization") ?? "", apikey: req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "" } });
   if (!who.ok || !(await who.json()).length) return reply(403, { error: "Only family members can do this." });
   try {
+    if (/^video\//i.test(req.headers.get("Content-Type") ?? "")) return await movie(req, noteFor(req)).catch((e) => { console.error("video", String(e)); return reply(200, { error: "The video could not be read. Try again, or use a shorter one." }); });
     const body = await req.json(), { url } = body, note = noteFor(req);
     if (!url && body.foods) { const xs = texts(body.foods, 10, 6000); return xs ? await gemini(note, "nutrition", [], askFood(xs), FOOD, (x) => ({ foods: x.recipes })) : reply(200, { error: "Nothing to estimate." }); }
     if (!url && body.steps) { const xs = texts(body.steps, 100, 1500); return xs && isVideo(body.video) ? await gemini(note, "video times", [{ fileData: { fileUri: body.video } }], askTimes(xs), TIMES, (x) => ({ times: x.times })) : reply(200, { error: "This needs a YouTube video and written steps." }); }
