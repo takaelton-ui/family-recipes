@@ -42,6 +42,29 @@
     return { text, image: /^https?:/.test(g('image')) ? g('image') : '', link: /pinterest|pinimg/i.test(link) ? '' : link };
   }
 
+  // ---------- Word documents ----------
+  // A .docx is a zip file. The text and the pictures are taken out on the phone itself.
+  const isWord = f => /\.docx?$/i.test(f.name || '') || /msword|wordprocessingml/.test(f.type || '');
+  async function word(file) {
+    const bad = m => new Error(m), odd = 'This Word document could not be opened. Save it as PDF and try that.';
+    if (file.size > 25e6) throw bad('This Word document is too large. Save it as PDF, or make the photos in it smaller.');
+    const b = new Uint8Array(await file.arrayBuffer()), v = new DataView(b.buffer);
+    if (b[0] === 0xD0 && b[1] === 0xCF) throw bad('This is an old .doc file, or it has a password. Open it in Word, save it as .docx or PDF, and try again.');
+    let end = b.length - 22; while (end >= 0 && end > b.length - 66000 && v.getUint32(end, true) !== 0x06054b50) end--;
+    if (end < 0 || v.getUint32(end, true) !== 0x06054b50) throw bad(odd); if (!window.DecompressionStream) throw bad('This phone cannot open Word documents. Save it as PDF and try that.');
+    const list = []; let at = v.getUint32(end + 16, true);
+    for (let i = v.getUint16(end + 10, true); i > 0 && at + 46 <= b.length && v.getUint32(at, true) === 0x02014b50; i--) { const n = v.getUint16(at + 28, true); list.push({ name: new TextDecoder().decode(b.subarray(at + 46, at + 46 + n)), way: v.getUint16(at + 10, true), size: v.getUint32(at + 20, true), full: v.getUint32(at + 24, true), from: v.getUint32(at + 42, true) }); at += 46 + n + v.getUint16(at + 30, true) + v.getUint16(at + 32, true); }
+    const read = async e => {
+      if (e.full > 40e6) throw bad(odd); const p = e.from + 30 + v.getUint16(e.from + 26, true) + v.getUint16(e.from + 28, true), part = b.subarray(p, p + e.size); if (!e.way) return part;
+      const r = new Blob([part]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), out = []; let n = 0; for (;;) { const { done, value } = await r.read(); if (done) break; n += value.length; if (n > 40e6) { r.cancel(); throw bad(odd); } out.push(value); } return new Uint8Array(await new Blob(out).arrayBuffer());
+    };
+    const main = list.find(e => e.name === 'word/document.xml'); if (!main) throw bad(odd);
+    const xml = new DOMParser().parseFromString(new TextDecoder().decode(await read(main)), 'application/xml'); let text = '';
+    const walk = n => { for (const c of n.childNodes) { const t = c.localName; if (t === 't') text += c.textContent; else if (t === 'tab') text += '\t'; else if (t === 'br' || t === 'cr') text += '\n'; else if (t === 'del' || t === 'Fallback' || t === 'instrText') continue; else { walk(c); if (t === 'p') text += c.parentNode.localName === 'tc' ? ' ' : '\n'; else if (t === 'tc') text += '\t'; else if (t === 'tr') text += '\n'; } } }; walk(xml);
+    const pics = []; for (const e of list.filter(e => /^word\/media\/.+\.(jpe?g|png)$/i.test(e.name) && e.full > 15000).sort((x, y) => y.full - x.full).slice(0, 8)) pics.push(new Blob([await read(e)], { type: /png$/i.test(e.name) ? 'image/png' : 'image/jpeg' }));
+    return { text: text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), pics };
+  }
+
   // ---------- shops for what the supermarket may not have ----------
   const site = d => q => 'https://www.google.com/search?q=' + encodeURIComponent('site:' + d + ' ' + q);
   const TJIN = { name: "Tjin's Toko", about: 'Online, and a shop in Amsterdam', url: 'https://www.tjinstoko.eu/en/', find: site('tjinstoko.eu') }, AFRICA = { name: 'Africa Products Shop', about: 'Online', url: 'https://africaproducts.nl/en', find: site('africaproducts.nl') }, INDIA = { name: 'Little India', about: 'Online, also some African and Surinamese food', url: 'https://littleindiaeurope.nl/', find: site('littleindiaeurope.nl') };
@@ -233,5 +256,5 @@
     };
     return { fillButton, views, acts, forms, watch, tools, stage, timed, onTurn, useTimes, clip, foodBox, keepWeb, EXTRA, fromPost, readText, special, tip, post };
   };
-  Object.assign(window.Extras, { clock, seconds, span, clip, social, post, kindsOf, KINDS });
+  Object.assign(window.Extras, { word, isWord, clock, seconds, span, clip, social, post, kindsOf, KINDS });
 })();

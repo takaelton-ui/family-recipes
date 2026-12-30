@@ -470,11 +470,11 @@
 
     add: () => {
       const o = (act, k, t, d) => `<button class="opt" data-do="${act}">${icon(k)}<span><b>${t}</b><small>${d}</small></span></button>`;
-      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a link', 'A website, YouTube, Instagram, TikTok or Pinterest')}${o('scan', 'photo', 'From a photo or PDF', 'A cookbook page, a handwritten recipe or a screenshot')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}${linkOnly().length || linkIdeas().length ? o('links', 'link', 'Complete recipes with only a link', linkOnly().length + ' to complete, and check for dead links') : ''}</main>`;
+      return bar('Add a recipe') + `<main class="page">${o('onenote', 'note', 'From OneNote', 'Bring over a whole section at once')}${o('web', 'globe', 'From a link', 'A website, YouTube, Instagram, TikTok or Pinterest')}${o('scan', 'photo', 'From a photo or file', 'A cookbook page, a screenshot, a PDF or a Word document')}${o('paste', 'paste', 'Paste text', 'From OneNote, a website or a message')}${o('blank', 'edit', 'Type it in', 'Start from an empty recipe')}${o('packfile', 'box', 'Import a recipe file', 'Many recipes at once')}${linkOnly().length || linkIdeas().length ? o('links', 'link', 'Complete recipes with only a link', linkOnly().length + ' to complete, and check for dead links') : ''}</main>`;
     },
 
-    scan: () => bar('From a photo or PDF') + (S.demo ? `<main class="page"><h2>This works in the real app</h2><p>Take a photo of a cookbook page or a handwritten recipe, and Google AI fills in the recipe with the Dutch names.</p></main>`
-      : `<main class="page"><p>One recipe at a time: a cookbook page, a handwritten card, a screenshot or a web page saved as PDF. You can choose several files when the recipe runs over more pages.</p><label class="btn file">${icon('photo')}Take or choose photos<input type="file" id="scan" accept="image/*" multiple></label><label class="btn file second">${icon('paste')}Choose a PDF<input type="file" id="scanpdf" accept="application/pdf,.pdf" multiple></label><p id="busy" role="status" class="muted"></p><p class="muted">The files go to Google AI to be read. You check the result before it is saved.</p></main>`),
+    scan: () => bar('From a photo or file') + (S.demo ? `<main class="page"><h2>This works in the real app</h2><p>Take a photo of a cookbook page or a handwritten recipe, and Google AI fills in the recipe with the Dutch names.</p></main>`
+      : `<main class="page"><p>One recipe at a time: a cookbook page, a handwritten card, a screenshot, a PDF or a Word document. You can choose several files when the recipe runs over more pages.</p><label class="btn file">${icon('photo')}Take or choose photos<input type="file" id="scan" accept="image/*" multiple></label><label class="btn file second">${icon('paste')}Choose a PDF or Word document<input type="file" id="scanpdf" accept="application/pdf,.pdf,.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" multiple></label><p id="busy" role="status" class="muted"></p><p class="muted">The files go to Google AI to be read. You check the result before it is saved.</p></main>`),
 
     sites: () => {
       const xs = sites(), bad = xs.filter(x => x.why);
@@ -1088,6 +1088,12 @@
     const b64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(new Error('This file could not be read.')); r.readAsDataURL(b); });
     say('Reading the recipe… this can take half a minute.');
     try {
+      const docs = fs.filter(window.Extras.isWord); if (docs.length && docs.length < fs.length) throw new Error('Choose Word documents on their own, without photos or PDFs.');
+      if (docs.length) {
+        const ws = []; for (const f of docs) ws.push(await window.Extras.word(f)); const text = ws.map(w => w.text).join('\n\n').trim(), pics = ws.flatMap(w => w.pics);
+        if (text.length < 60) { if (!pics.length) throw new Error('No recipe text was found in this Word document.'); fs = pics.slice(0, 8); } // the pages are pictures: read those
+        else { const d = fromAI(await S.readRecipe({ text }), { source: 'photo' }); if (pics.length) await fetchPhotos(d, 'word', async () => pics[0]).catch(e => console.warn(e)); if (top().v !== 'scan') return; openDraft(d); dirty = true; return; }
+      }
       const files = []; for (const f of fs) { const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''), b = pdf ? f : await S.shrink(f, 1800); files.push({ type: pdf ? 'application/pdf' : 'image/jpeg', data: await b64(b) }); }
       if (files.reduce((n, f) => n + f.data.length, 0) > 13e6) throw new Error('These files are too large together. Choose fewer files.');
       const r = await S.readRecipe({ files }); if (top().v !== 'scan') return;
