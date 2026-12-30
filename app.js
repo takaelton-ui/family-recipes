@@ -51,6 +51,43 @@
   const snap = (k, name, big, inner) => `<label class="${inner ? 'link file' : 'fp add' + (big ? ' big' : '')}">${icon('photo')}${inner || '<span class="hid">Add a photo of ' + esc(name) + '</span>'}<input type="file" accept="image/*" data-food="${esc(k)}"></label>`;
   // In lists: the photo, or a camera button where there is none yet.
   const picOrAdd = (k, name, mine, big) => seen(k, mine) ? foodPic(k, big, mine) : snap(mine || k, name, big);
+  // The photo in the form for something new: kept here until the form is saved.
+  const newPic = () => { const p = ui.newpic; return `${p ? `<img alt="Photo of the new ingredient" src="${p.url}">` : ''}<label class="btn second file">${icon('photo')}${p ? 'Take another photo' : 'Take a photo'}<input type="file" id="newpic" accept="image/*"></label><p class="muted" role="status">${p ? p.say : 'Of the front of the pack. The app then fills in the name.'}</p>`; };
+  const newBox = () => db.foods ? `<div class="newpic" id="newbox">${newPic()}</div>` : '';
+  function clearPic() { if (ui.newpic) URL.revokeObjectURL(ui.newpic.url); ui.newpic = null; }
+  async function takeNew(input) {
+    const file = input.files[0]; if (!file) return; clearPic(); const p = ui.newpic = { file, url: URL.createObjectURL(file), say: 'Reading the name…' }, show = () => { const b = $('#newbox'); if (b && ui.newpic === p) b.innerHTML = newPic(); }; dirty = true; show();
+    try {
+      const i = (await lookAt(file))[0], f = $('form[data-form=stock],form[data-form=item]'); if (ui.newpic !== p) return;
+      if (!i || !(i.en || i.nl)) p.say = 'The name could not be read. Please type it.';
+      else { const m = P.exact(i.en || '') || P.exact(i.nl || ''), put = (k, v) => { const e = f && f.elements[k]; if (e && !e.value.trim() && v) e.value = v; }; put('en', m ? m.en : i.en || i.nl); put('nl', m ? m.nl : i.nl); if (f && m && f.elements.grp.value === 'Other') f.elements.grp.value = m.group; p.say = 'Please check the name before you save.'; }
+    } catch (e) { console.warn(e); p.say = 'The name could not be read now. Please type it; the photo is kept.'; }
+    show();
+  }
+  // Saves the photo that goes with something new. The ingredient itself is already safe when this fails.
+  async function saveNew(k) { const p = ui.newpic; if (!p) return true; let path; try { path = await S.addPhoto(p.file); await S.foodPhoto(k, path); clearPic(); return true; } catch (e) { console.warn(e); if (path) drop([path]); return false; } }
+  // Photos only: every photo is one product. The name is read, and it is saved with its photo, without a form.
+  const newq = ui.newq = []; let lane = Promise.resolve();
+  const lookAt = async file => { const blob = await S.shrink(file, 1200), data = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(new Error('This photo could not be read.')); f.readAsDataURL(blob); }); return (await S.ai({ look: true, files: [{ type: 'image/jpeg', data }] })).items || []; };
+  const newRow = (e, i) => `<li><img alt="" src="${e.url}"><div><b>${esc(e.en || (e.state === 'wait' ? 'Reading the name…' : 'Not added yet'))}</b><small>${esc(e.say || '')}</small>${e.state === 'done' ? `<div><button class="link" data-do="newfix" data-i="${i}">Change</button>${e.made ? `<button class="link" data-do="newundo" data-i="${i}">Remove</button>` : ''}</div>` : e.state === 'fail' ? `<div><button class="link" data-do="newagain" data-i="${i}">Try again</button><button class="link" data-do="newtype" data-i="${i}">Type the name</button></div>` : ''}</div></li>`;
+  const newList = () => newq.map((e, i) => [e, i]).filter(x => x[0].state !== 'gone').reverse().map(x => newRow(...x)).join('');
+  const drawNew = () => { const b = $('#newlist'); if (b) b.innerHTML = newList(); };
+  async function addOne(e) {
+    e.state = 'wait'; e.say = ''; drawNew();
+    try {
+      if (!e.en) { const i = (await lookAt(e.file))[0]; if (!i || !(i.en || i.nl)) { e.state = 'fail'; e.say = 'The name could not be read. Take the front of the pack, close by.'; return drawNew(); } const m = P.exact(i.en || '') || P.exact(i.nl || ''), up = t => t.trim().slice(0, 1).toUpperCase() + t.trim().slice(1, 120); e.name = m ? m.en : up(i.en || i.nl); e.nl = m ? m.nl : (i.nl || '').trim().slice(0, 120); e.grp = m ? m.group : 'Other'; }
+      const has = db.stock.find(x => stockKey(x) === stockKey({ en: e.name })), k = stockKey({ en: e.name });
+      if (!has) { await S.stockSave({ en: e.name, nl: e.nl, brand: '', grp: e.grp, status: 'in', note: '', counts: itemKey(e.name), swap: '' }); e.made = true; } else if (has.status !== 'in') await S.stockSave({ id: has.id, status: 'in' });
+      e.en = e.name; if (!e.key) { e.key = k; for (let n = 2; n < 13 && db.foods.some(x => x.key === e.key); n++) e.key = k + ' #' + n; } // another pack of the same ingredient gets a photo of its own
+      const old = e.key !== k; e.path = e.path || await S.addPhoto(e.file); await S.foodPhoto(e.key, e.path);
+      await reload(); e.state = 'done'; e.say = [e.nl, e.made ? 'Added at home' : 'Already on your list' + (old ? ', so this pack was added as an extra photo' : ', now with this photo')].filter(Boolean).join('. ');
+    } catch (x) { console.warn(x); e.state = 'fail'; e.say = navigator.onLine === false ? 'No internet here. The photo is kept while the app stays open.' : e.en ? 'The name is saved, the photo not yet.' : x.message || 'That did not work.'; if (/already on the list/.test(e.say)) await reload().catch(() => {}); }
+    drawNew();
+  }
+  function snapNew(files) { for (const f of [...files].slice(0, 20)) { const e = { file: f, url: URL.createObjectURL(f), state: 'wait' }; newq.push(e); lane = lane.then(() => addOne(e)); } drawNew(); }
+  // The other packs of the same thing: loose, in paper, in plastic, one or many.
+  const packs = k => (db.foods || []).filter(x => x.key.startsWith(k + ' #') && db.photos[x.photo_path]);
+  const packBox = k => { const xs = packs(k); return xs.length ? `<section><h2>Other packaging</h2><ul class="packs">${xs.map(x => `<li><img alt="${esc(x.key)}" loading="lazy" src="${esc(db.photos[x.photo_path])}"><button class="link" data-do="foodnophoto" data-k="${esc(x.key)}">Remove</button></li>`).join('')}</ul></section>` : ''; };
   const stockKey = s => s.en.trim().toLowerCase().slice(0, 120);
   async function takeFood(input) {
     const file = input.files[0], k = input.dataset.food; if (!file) return; if (!db.foods) throw new Error(NEED_SQL);
@@ -177,7 +214,7 @@
 
   const quick = () => S.demo || member(S.me) ? `<span class="qk"><button class="icon" data-do="finder" aria-label="Search recipes">${icon('search')}</button><button class="icon hm" data-do="home" aria-label="All recipes">${icon('house')}</button></span>` : '';
   const bar = (title, extra) => `<header class="bar"><button class="icon" data-do="back" aria-label="Back">${icon('back')}</button><h1>${esc(title)}</h1>${extra || ''}${quick()}</header>`;
-  const tabs = on => { const t = (k, i, l) => `<button data-do="${k}" ${on === k ? 'aria-current="page"' : ''}>${icon(i)}${l}</button>`; return `<nav class="tabs" aria-label="Main"><div>${t('home', 'book', 'Recipes')}${t('week', 'cal', 'Week')}${t('groceries', 'cart', 'Groceries')}${t('pantry', 'jar', 'Ingredients')}</div></nav>${on === 'home' ? `<button class="addnew" data-do="add">${icon('plus')}Add new recipe</button>` : ''}`; };
+  const tabs = on => { const t = (k, i, l) => `<button data-do="${k}" ${on === k ? 'aria-current="page"' : ''}>${icon(i)}${l}</button>`; return `<nav class="tabs" aria-label="Main"><div>${t('home', 'book', 'Recipes')}${t('week', 'cal', 'Week')}${t('groceries', 'cart', 'Groceries')}${t('pantry', 'jar', 'Ingredients')}</div></nav>${on === 'home' ? `<button class="addnew" data-do="add">${icon('plus')}Add new recipe</button>` : on === 'pantry' ? `<button class="addnew" data-do="addnew">${icon('plus')}Add ingredients</button>` : ''}`; };
   const door = inner => `<main class="login"><div class="wrap">${inner}</div></main>`;
   const amt = (i, k) => K.amount(i, k, ui.metric), words = t => ui.metric ? K.warm(t) : t;
   const mixed = r => r.ingredients.some(K.canMetric) || r.steps.some(s => K.warm(s.text) !== s.text);
@@ -256,14 +293,14 @@
       <div class="looks" role="group" aria-label="How to show the recipes">${Object.entries(LOOKS).map(([k, l]) => `<button class="icon" data-do="look" data-k="${k}" aria-pressed="${ui.look === k}" aria-label="${l}" title="${l}">${icon(k)}</button>`).join('')}</div>
       <div id="list" class="list"></div></main>${tabs('home')}</div>`,
 
-    pantry: () => `<div>${bar('Ingredients', '<button class="link" data-do="addnew">Add new</button>')}<main class="page wide"><label class="search">${icon('search')}<input id="iq" type="search" aria-label="Search ingredients" placeholder="English or Dutch" value="${esc(ui.iq)}"></label>
+    pantry: () => `<div>${bar('Ingredients')}<main class="page wide"><label class="search">${icon('search')}<input id="iq" type="search" aria-label="Search ingredients" placeholder="English or Dutch" value="${esc(ui.iq)}"></label>
       <div class="seg three" role="group" aria-label="Which ingredients"><button data-do="shelf" data-k="home" aria-pressed="${ui.shelf === 'home'}">At home</button><button data-do="shelf" data-k="used" aria-pressed="${ui.shelf === 'used'}">In recipes</button><button data-do="shelf" data-k="all" aria-pressed="${ui.shelf === 'all'}">Whole list</button></div><button class="btn second" data-do="buy">AH or elsewhere: choose and add links</button><button class="link" data-do="toko">Shops for special ingredients</button><div id="items"></div></main>${tabs('pantry')}</div>`,
 
     item: ({ k }) => {
       const u = usage().by.get(k), m = (u && u.item) || P.all().find(x => x.en.toLowerCase() === k) || { en: '', nl: '', group: 'Other' }, rs = (u ? u.ids : []).map(id => db.recipes.find(r => r.id === id)).filter(Boolean);
       const others = P.all().filter(x => x.en !== m.en).map(x => x.en).sort((a, b) => a.localeCompare(b));
       const kk = m.en.toLowerCase(), swaps = (t, xs) => xs.length ? `<section><h2>${t}</h2><ul class="swaps">${xs.map(x => `<li><button data-do="item" data-k="${esc(x.en.toLowerCase())}">${foodPic(x.en.toLowerCase())}<span><b>${esc(x.en)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ''}</span>${atHome().has(x.en.toLowerCase()) ? '<i>At home</i>' : ''}</button></li>`).join('')}</ul></section>` : '', ph = m.en ? Foods.photo(kk, true) : null, own = ownPhoto(kk);
-      return bar(m.en || 'New ingredient') + `<main class="page wide">${m.en ? `<div class="foodshot">${picOrAdd(kk, m.en, '', true)}<div>${own ? '<p class="muted">Your own photo</p>' : ph ? `<p class="muted">Photo: <a href="${esc(ph.link)}" target="_blank" rel="noopener noreferrer">${ph.from}</a></p>` : '<p class="muted">No photo yet</p>'}${db.foods ? `${snap(kk, m.en, false, own ? 'Change my photo' : ph ? 'Use my own photo' : 'Add a photo')}${own ? `<button class="link" data-do="foodnophoto" data-k="${esc(kk)}">Remove my photo</button>` : ''}` : ''}</div></div>${shopBox(kk, m)}${swaps('Can be replaced by', Foods.instead(kk))}${swaps('Can replace', Foods.standsIn(kk))}` : ''}<form data-form="item" data-k="${esc(k)}">${m.en ? '' : '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
+      return bar(m.en || 'New ingredient') + `<main class="page wide">${m.en ? `<div class="foodshot">${picOrAdd(kk, m.en, '', true)}<div>${own ? '<p class="muted">Your own photo</p>' : ph ? `<p class="muted">Photo: <a href="${esc(ph.link)}" target="_blank" rel="noopener noreferrer">${ph.from}</a></p>` : '<p class="muted">No photo yet</p>'}${db.foods ? `${snap(kk, m.en, false, own ? 'Change my photo' : ph ? 'Use my own photo' : 'Add a photo')}${own ? `<button class="link" data-do="foodnophoto" data-k="${esc(kk)}">Remove my photo</button>` : ''}` : ''}</div></div>${shopBox(kk, m)}${swaps('Can be replaced by', Foods.instead(kk))}${swaps('Can replace', Foods.standsIn(kk))}` : ''}<form data-form="item" data-k="${esc(k)}">${m.en ? '' : newBox() + '<label>English name<input name="en" maxlength="80" required></label>'}<div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="80" value="${esc(m.nl)}" required></label><label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === m.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div>
         ${m.en ? `<details class="more"><summary>This is the same as another ingredient<span class="chev">${icon('down')}</span></summary><label>Merge into<select name="same"><option value="">Do not merge</option>${others.map(o => `<option>${esc(o)}</option>`).join('')}</select></label></details>` : ''}<button class="btn second">Save ingredient</button></form>
         ${m.en ? `<div class="row"><h2>${rs.length ? 'Used in ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
     },
@@ -294,16 +331,18 @@
         ${links.map((l, i) => `<a class="btn" data-sent="${esc(tag)}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Put ${links.length > 1 ? `part ${i + 1} (${l.n})` : l.n + (l.n === 1 ? ' product' : ' products')} in the AH basket</a>`).join('')}</main>`;
     },
 
+    newfood: () => bar('Add ingredients') + `<main class="page">${db.foods ? `<p>Take a photo of the front of the pack. The app reads the name and saves it with the photo.</p><label class="btn file">${icon('photo')}Take a photo<input type="file" data-new="1" accept="image/*" capture="environment"></label><label class="btn second file">${icon('grid')}Choose photos you already took<input type="file" data-new="1" accept="image/*" multiple></label><p class="muted">One product per photo. The same ingredient in other packaging stays one ingredient, with a photo of each pack.</p><ul class="newlist" id="newlist" aria-live="polite">${newList()}</ul>` : `<p>${NEED_SQL}</p>`}<button class="link" data-do="newform">Type it instead</button></main>`,
+
     stockitem: ({ id, name }) => {
       const s = (db.stock || []).find(x => x.id === id) || { en: name || '', nl: name ? T.toDutch(name) : '', brand: '', grp: 'Other', status: 'in', note: '', counts: '', swap: '' };
       if (id && !s.id) return bar('Ingredient') + '<main class="page"><p>This item was removed.</p></main>';
       const all = P.all().map(x => x.en).sort((a, b) => a.localeCompare(b)), show = v => v ? (P.exact(v) || { en: v }).en : '', ks = s.id ? [itemKey(s.counts), itemKey(s.swap)] : [], rs = [...new Set(ks.flatMap(k => (usage().by.get(k) || { ids: [] }).ids))].map(i => db.recipes.find(r => r.id === i));
-      return bar(s.en || 'New at home') + `<main class="page wide">${s.en ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">${icon('swap')}What can replace it</button>${s.id && window.FamilyApps && window.FamilyApps.label && window.FamilyApps.may('labels') ? `<a class="link" style="text-decoration:none" href="${esc(window.FamilyApps.label([{ a: s.en }]))}">${icon('tag')}Print a label</a>` : ''}</div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}"><fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
+      return bar(s.en || 'New at home') + `<main class="page wide">${s.id ? `<div class="foodshot">${picOrAdd(itemKey(s.counts) || stockKey(s), s.en, stockKey(s), true)}<div>${db.foods && s.id ? snap(stockKey(s), s.en, false, ownPhoto(stockKey(s)) ? 'Change my photo' : 'Photo of our own pack') + (ownPhoto(stockKey(s)) ? `<button class="link" data-do="foodnophoto" data-k="${esc(stockKey(s))}">Remove my photo</button>` : '') : ''}<button class="link" data-do="item" data-k="${esc(itemKey(s.counts) || s.en.toLowerCase())}">${icon('swap')}What can replace it</button>${s.id && window.FamilyApps && window.FamilyApps.label && window.FamilyApps.may('labels') ? `<a class="link" style="text-decoration:none" href="${esc(window.FamilyApps.label([{ a: s.en }]))}">${icon('tag')}Print a label</a>` : ''}</div></div>` : ''}<form data-form="stock" data-id="${esc(s.id || '')}">${s.id ? '' : newBox()}<fieldset><legend>Status</legend><div class="own four">${Object.entries(STATUS).map(([v, l]) => `<label style="--c:#111111"><input type="radio" name="status" value="${v}" ${s.status === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></fieldset>
         <label>Name<input name="en" maxlength="120" value="${esc(s.en)}" required></label><div class="two"><label>Dutch name<input name="nl" lang="nl" maxlength="120" value="${esc(s.nl)}"></label><label>Brand<input name="brand" maxlength="120" value="${esc(s.brand)}"></label></div>
         <label>Group<select name="grp">${P.GROUPS.map(g => `<option ${g === s.grp ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <label>In recipes this is<input name="counts" list="master" maxlength="120" value="${esc(show(s.counts))}" placeholder="Same as the name"></label><label>Can also replace<input name="swap" list="master" maxlength="120" value="${esc(show(s.swap))}" placeholder="Nothing"></label>${(xs => xs.length ? `<div class="hints"><small>Suggestions</small><div class="tags">${xs.map(x => `<button type="button" data-do="swapfill" data-v="${esc(x.en)}">${esc(x.en)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</button>`).join('')}</div></div>` : '')(Foods.standsIn(itemKey(s.counts) || s.en).slice(0, 6))}<datalist id="master">${all.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
         ${db.meals ? `<label class="check"><input type="checkbox" name="frozen" ${s.frozen ? 'checked' : ''}><span>In the freezer</span></label>` : ''}<label>Note<textarea name="note" rows="2" maxlength="500">${esc(s.note)}</textarea></label><button class="btn">Save</button>${s.id ? '<button type="button" class="btn plain" data-do="stockdrop">Remove from the list</button>' : ''}</form>
-        ${s.id ? shopBox(itemKey(s.counts) || stockKey(s)) : ''}${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
+        ${s.id ? packBox(stockKey(s)) + shopBox(itemKey(s.counts) || stockKey(s)) : ''}${s.id ? `<div class="row"><h2>${rs.length ? 'Useful for ' + rs.length + (rs.length === 1 ? ' recipe' : ' recipes') : 'Not used in a recipe yet'}</h2></div>${rs.length ? `<div class="list">${rs.map(card).join('')}</div>` : ''}` : ''}</main>`;
     },
 
     import: () => {
@@ -651,6 +690,8 @@
     if (x.id === 'pack' && x.files[0]) { openPack(x.files[0]).catch(fail); return; }
     if (x.dataset.stat) { const s = db.stock.find(y => y.id === x.dataset.stat), was = s.status, now = x.value; s.status = now; shelf_ = null; items(); S.stockSave({ id: s.id, status: now }).then(() => toast(s.en + ': ' + STATUS[now])).catch(e => { s.status = was; shelf_ = null; if (top().v === 'pantry') items(); fail(e); }); return; }
     if (x.name === 'packowner') { ui.pack.owner = x.value; return; }
+    if (x.dataset.new) { const f = [...x.files]; x.value = ''; if (f.length) snapNew(f); return; }
+    if (x.id === 'newpic') { takeNew(x).catch(fail); return; }
     if (x.dataset.food) { takeFood(x).catch(fail).finally(() => { x.value = ''; }); return; }
     if (x.dataset.kin) { ui.pack.sort = x.checked; again(); return; }
     if (x.dataset.gone) { ui.pack.gone[x.checked ? 'add' : 'delete'](x.dataset.gone); again(); return; }
@@ -763,7 +804,12 @@
       if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
       await navigator.clipboard.writeText(text); toast('Copied the list in Dutch');
     },
-    addnew: () => ui.shelf === 'home' ? (db.stock ? go('stockitem', { id: '', name: (P.exact(ui.iq) || { en: '' }).en }) : toast('The database needs the update from Claude first.', true)) : go('item', { k: '' }), stockitem: b => go('stockitem', { id: b.dataset.id }),
+    addnew: () => { if (!db.stock) return toast('The database needs the update from Claude first.', true); if (!newq.some(e => e.state === 'wait' || e.state === 'fail')) { newq.forEach(e => URL.revokeObjectURL(e.url)); newq.length = 0; } go('newfood'); },
+    newform: () => { clearPic(); if (ui.shelf !== 'home') go('item', { k: '' }); else go('stockitem', { id: '', name: (P.exact(ui.iq) || { en: '' }).en }); },
+    newfix: b => { const s = db.stock.find(x => stockKey(x) === stockKey({ en: newq[+b.dataset.i].en })); if (s) go('stockitem', { id: s.id }); else toast('This item is no longer on the list.', true); },
+    newagain: b => { const e = newq[+b.dataset.i]; lane = lane.then(() => addOne(e)); return lane; },
+    newtype: b => { const e = newq[+b.dataset.i]; clearPic(); ui.newpic = { file: e.file, url: URL.createObjectURL(e.file), say: 'Please type the name.' }; e.state = 'gone'; go('stockitem', { id: '', name: '' }); },
+    newundo: async b => { const e = newq[+b.dataset.i], k = stockKey({ en: e.en }), s = db.stock.find(x => stockKey(x) === k); if (s) await S.stockDrop(s.id); if (e.path) { await S.foodPhoto(e.key, null); drop([e.path]); } e.state = 'gone'; await reload(); drawNew(); toast(e.en + ' removed'); }, stockitem: b => go('stockitem', { id: b.dataset.id }),
     unshop: async b => { const { k, id } = b.dataset; if (id) await S.shopDrop(id); else await S.ahDrop(k); await lists(); again(); toast('Link removed'); },
     swapfill: b => { const f = b.closest('form').elements.swap; f.value = b.dataset.v; f.focus({ preventScroll: true }); toast('Tap Save to keep it'); },
     foodnophoto: async b => { const o = db.foods.find(x => x.key === b.dataset.k); await S.foodPhoto(b.dataset.k, null); if (o) drop([o.photo_path]); await lists(); again(); },
@@ -999,12 +1045,12 @@
       if (f.elements.frozen) x.frozen = f.elements.frozen.checked;
       if (f.dataset.id) x.id = f.dataset.id; const was = x.id && db.stock.find(s => s.id === x.id); await S.stockSave(x);
       const pic = was && stockKey(was) !== stockKey(x) && (db.foods || []).find(y => y.key === stockKey(was)); if (pic) { await S.foodPhoto(stockKey(x), pic.photo_path); await S.foodPhoto(pic.key, null); } // the photo moves along with a new name
-      await reload(); ui.shelf = 'home'; toast('Saved ' + en); return back();
+      const good = x.id || await saveNew(stockKey(x)); dirty = false; await reload(); ui.shelf = 'home'; toast(good ? 'Saved ' + en : en + ' is saved, but the photo is not. Add it from the list.', !good); return back();
     },
     item: async f => {
       const k = f.dataset.k, en = k || T.norm(f.elements.en.value), nl = f.elements.nl.value.trim(), same = f.elements.same ? f.elements.same.value.toLowerCase() : '';
       if (!en || !nl) { toast('Fill in both names.', true); return; }
-      await S.learn([{ en, nl, grp: f.elements.grp.value, same_as: same }]); await reload(); toast(same ? 'Merged into ' + f.elements.same.value : 'Saved ' + en); return back();
+      await S.learn([{ en, nl, grp: f.elements.grp.value, same_as: same }]); const good = k || await saveNew(en.toLowerCase().slice(0, 120)); dirty = false; await reload(); toast(!good ? en + ' is saved, but the photo is not. Add it from its page.' : same ? 'Merged into ' + f.elements.same.value : 'Saved ' + en); return back();
     }
   };
   F = window.Family({ S, db, ui, P, T, esc, $, $$, icon, bar, tabs, picture, face, member, score, time, go, back, again, home, top, toast, fail, ask, sheet, lists, reload, lacks, stocked, atHome, usage, itemKey, planned, kept, factor, portions, amt, words, card, mainsOf, openDraft, linkOnly, sites, fillButton: () => X.fillButton(), stockKey, seen, shopsOf, picOrAdd, root, NEED_SQL, CATS });
