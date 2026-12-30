@@ -22,8 +22,14 @@
     const b = e.target.closest('button'); if (!b) return; if (b.dataset.tab) { tab = b.dataset.tab; return draw(); }
     if (b.id === 'copy') { try { await navigator.clipboard.writeText(text(rows.filter(f => f.status === 'open'))); draw('Copied. Paste it in the chat with Claude.'); } catch { draw('Copying is not allowed here.'); } return; }
     if (!('set' in b.dataset)) return; const s = b.closest('section'), f = rows.find(x => x.id === s.dataset.id), x = { answer: s.querySelector('textarea').value.trim() }; if (b.dataset.set) { x.status = b.dataset.set; x.done_at = x.status === 'done' ? new Date().toISOString() : null; }
-    b.disabled = true; let r; try { r = await sb.from('feedback').update(x).eq('id', f.id).select('id'); } catch (y) { r = { error: y }; } b.disabled = false; if (r.error || !r.data.length) { alertIn(s, 'Not saved. Check your connection and try again.'); return; } Object.assign(f, x); draw(b.dataset.set === 'done' ? 'Marked as done.' : b.dataset.set ? 'It is open again.' : 'Answer saved.');
+    const label = b.textContent; b.disabled = true; b.textContent = 'Saving…'; let r; try { r = await sb.from('feedback').update(x).eq('id', f.id).select('id'); } catch (y) { r = { error: y }; } b.disabled = false; b.textContent = label; if (r.error || !r.data.length) { alertIn(s, 'Not saved. Check your connection and try again.'); return; } Object.assign(f, x); s.querySelector('[role=alert]')?.remove();
+    if (!b.dataset.set) { // stay where you are, and say it right under the button
+      let p = s.querySelector('.ok'); if (!p) { p = document.createElement('p'); p.className = 'ok'; p.setAttribute('role', 'status'); s.append(p); }
+      p.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>' + (!x.answer ? 'Saved without an answer' : f.who ? 'Answer saved. ' + h(names[f.who] || 'The sender') + ' can read it under My feedback.' : 'Answer saved.'); return;
+    }
+    draw(b.dataset.set === 'done' ? 'Marked as done. You find it under Done.' : 'It is open again.'); scrollTo(0, 0);
   };
+  app.addEventListener('input', e => { const p = e.target.closest('section')?.querySelector('.ok'); if (p) p.remove(); });
   function alertIn(s, t) { let p = s.querySelector('[role=alert]'); if (!p) { p = document.createElement('p'); p.setAttribute('role', 'alert'); s.append(p); } p.textContent = t; }
   try { const { data } = await sb.auth.getSession(); if (!data.session) return say('<p>Sign in to Our Recipes first, then come back here.</p><p><a href="../" style="color:inherit">Our Recipes</a></p>'); await load(); draw(); }
   catch (e) { say(/PGRST205|schema cache|does not exist/.test((e.code || '') + e.message) ? '<p>The feedback list needs its update in Supabase first.</p>' : '<p role="alert">Could not load. Check your connection and try again.</p>'); }
