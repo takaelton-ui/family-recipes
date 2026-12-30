@@ -1,5 +1,5 @@
 // One ingredient can be at home in several packs: other brands, other sizes, other dates.
-// A pack is { n, brand, size, date, out }. Its photos are saved under "leeks", "leeks #back", "leeks #2", "leeks #2 #side"…
+// A pack is { n, brand, size, date, out, count }; count is how many of this pack there are, left out when it is one. Its photos are saved under "leeks", "leeks #back", "leeks #2", "leeks #2 #side"…
 (function (root) {
   const SIDES = ['back', 'side'], MOST = 20;
   const flat = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[×*]/g, 'x').replace(/,(?=\d)/g, '.').replace(/[^a-z0-9.]+/g, '');
@@ -10,7 +10,7 @@
   }
   // All packs: what is written down, and photos that have nothing written down yet.
   function list(s, k, photos) {
-    const xs = (Array.isArray(s.packs) ? s.packs : []).filter(p => p && p.n >= 1).map(p => ({ n: +p.n, brand: p.brand || '', size: p.size || '', date: p.date || '', out: !!p.out }));
+    const xs = (Array.isArray(s.packs) ? s.packs : []).filter(p => p && p.n >= 1).map(p => ({ n: +p.n, brand: p.brand || '', size: p.size || '', date: p.date || '', out: !!p.out, ...(p.count > 1 ? { count: Math.min(999, Math.round(p.count)) } : {}) }));
     if (!xs.length && (s.brand || s.pack || s.best_before)) xs.push({ n: 1, brand: s.brand || '', size: s.pack || '', date: s.best_before || '', out: s.status === 'out' });
     for (const f of photos) { const w = where(k, f.key); if (w && !xs.some(p => p.n === w.n)) xs.push({ n: w.n, brand: '', size: '', date: '', out: false }); }
     return xs.sort((a, b) => a.n - b.n);
@@ -26,5 +26,8 @@
   // What the ingredient itself shows: all brands and sizes at home, and the first date.
   function sum(xs) { const at = xs.filter(p => !p.out); return { packs: xs.slice(0, MOST), brand: uniq(at.map(p => p.brand), 120, name), pack: uniq(at.map(p => p.size), 60, size), best_before: at.map(p => p.date).filter(Boolean).sort()[0] || null }; }
   const title = p => [p.brand, p.size].filter(Boolean).join(', ') || 'Pack ' + p.n;
-  root.Packs = { SIDES, MOST, key, where, list, known, oneThing, next, sum, title };
+  // Sets how many there are. None left means used up, and more again means a new one, so the old date no longer counts.
+  function setCount(p, c) { c = Math.max(0, Math.min(999, Math.round(c) || 0)); if (!c) p.out = true; else { if (p.out) p.date = ''; p.out = false; } if (c > 1) p.count = c; else delete p.count; return p; }
+  const amount = p => p.out ? 0 : p.count || 1;
+  root.Packs = { setCount, amount, SIDES, MOST, key, where, list, known, oneThing, next, sum, title };
 })(typeof window === 'undefined' ? globalThis : window);
