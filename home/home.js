@@ -58,7 +58,7 @@
     return list.map(x => { const b = of(x.item_id || x.id), c = String(b.cover_url || ''); return { id: b.id, title: b.title, authors: b.authors, cover: c.startsWith('photo:') ? url[c.slice(6)] || '' : /^https:\/\/(books\.google\.com|covers\.openlibrary\.org)\//.test(c) ? c : '', ...(x.idea ? { idea: x.idea, more: x.more, page: x.page } : x.quote ? { quote: x.quote, page: x.page, note: x.note } : { about: brief(text.find(y => y.id === b.id)?.summary) }) }; });
   }
   const brief = (s, n = 190) => { s = String(s || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const cut = s.slice(0, n), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? ')); return end > 80 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')).replace(/[,;:]$/, '') + '…'; };
-  let shown = 0;
+  let shown = 0, todo = 0; // todo: open feedback, for the one who decides
   function pick() {
     const l = L?.picks || []; if (!l.length) return ''; const p = l[shown % l.length], say = p.quote || p.idea, href = h(LIB + 'item=' + p.id + (p.quote ? '&at=highlights' : p.idea ? '&at=ideas' : ''));
     return `<div id="pick"><h3>${say ? 'Worth remembering' : 'Today\u2019s book'}</h3><a class="${say ? 'say' : 'bk'}" href="${href}">${say ? `${p.idea ? `<span class="idea">${h(p.idea)}</span>${p.more ? `<span>${h(p.more)}</span>` : ''}` : `<q>${h(brief(p.quote, 420))}</q>`}<span class="src">${p.cover ? `<img src="${h(p.cover)}" alt="">` : ''}<span><b>${h(p.title)}</b><span class="soft">${h([p.authors, p.page && 'page ' + p.page].filter(Boolean).join(', '))}</span></span></span>` : `${p.cover ? `<img src="${h(p.cover)}" alt="">` : ''}<span><b>${h(p.title)}</b><span class="soft">${h(p.authors)}</span>${p.about ? `<span class="ab">${h(p.about)}</span>` : ''}</span>`}</a>${l.length > 1 ? '<button id="other">Show another</button>' : ''}</div>`;
@@ -69,8 +69,10 @@
     const who = mine.apps.some(a => a.id === 'recipes') ? sb.from('members').select('user_id,name') : sb.rpc('library_people');
     const runs = mine.admin ? sb.from('backup_runs').select('*').order('finished_at', { ascending: false }).limit(1) : { error: true };
     const use = mine.admin ? sb.rpc('ai_month') : { error: true }; // error: the database update has not run yet
-    const [r, l, p, b, a] = await Promise.all([part('recipes', recipes), part('library', library), who, runs, use]);
+    const says = mine.admin ? sb.from('feedback').select('id', { count: 'exact', head: true }).eq('status', 'open') : { error: true };
+    const [r, l, p, b, a, f] = await Promise.all([part('recipes', recipes), part('library', library), who, runs, use, says]);
     if (n !== turn) return; // a newer answer is on its way
+    todo = f.error ? 0 : f.count || 0;
     ai = a.error ? null : a.data; saved = b.error ? null : b.data[0] || {}; menu = { ...mine, apps: mine.apps.filter(a => a.id !== 'home') }; R = r; L = l; failed = bad; me = (p.data || []).find(x => x.user_id === uid) || me; window.FamilyApps.sync(sb);
     window.Offline.say(''); if (!bad.length) window.Offline.set('home', { me0: uid, ai, saved, menu, R, L, me });
   }
@@ -213,7 +215,7 @@
       <div class="head dark"><button class="tap" id="menu" aria-label="Open the menu"><svg class="i" viewBox="0 0 32 24" aria-hidden="true"><path d="M2 6h28M2 17h18"/></svg></button>${R || L ? `<button class="tap" id="find" aria-label="Search everything">${I('M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 0 0 0-13M15.500 15.500 21 21')}</button>` : ''}</div>${cs.length > 1 ? `<div class="dots">${cs.map(c => `<button aria-label="Show ${c.name}"><i></i></button>`).join('')}</div>` : ''}</div>
       ${warn || R || L || ai ? `<section id="today"><div class="wrap">${warn}${R || L ? `<h2 class="rev">Today</h2>${now()}` : ''}${ai ? `<div class="rows ai">${aiRow()}</div>` : ''}</div></section>` : ''}
       <section id="apps"><div class="wrap"><h2 class="rev" style="margin-bottom:14px">Our apps</h2>${as.map(a => `<a class="app tap" href="${h(a.url)}"${out(a)}>${gem(a)}<span><b>${h(title(a))}</b><span>${h(a.about)}</span></span>${ICO.go}</a>`).join('') || '<p>No apps have been chosen for you yet.</p>'}
-      <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}</div></section>
+      <div class="foot">${menu.admin ? '<a href="/family-recipes/people/">Who sees which app</a>' : ''}<a href="/family-recipes/feedback/">Feedback${todo ? ` (${todo} open)` : ''}</a><button id="out">Sign out</button></div>${backup()[0] && !backup()[1] ? `<p class="soft">${h(backup()[0])}</p>` : ''}</div></section>
       ${as.length ? `<nav id="dock" aria-label="Our apps"><div>${as.slice(0, 5).map(a => `<a class="tap" href="${h(a.url)}"${out(a)}>${gem(a)}${h(NAMES[a.id] || title(a).slice(0, 10))}</a>`).join('')}</div></nav>` : ''}`;
     document.documentElement.style.overflow = $('#aibox') || $('#filebox') ? 'hidden' : ''; reel(); scrollTo(0, y); if ((seeking || q) && !location.hash.startsWith('#files')) seek(); byHash();
   }

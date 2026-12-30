@@ -14,9 +14,10 @@
   const rows = () => Array.isArray(menu?.apps) ? menu.apps.filter(a => safe(a.url) && !OFF.includes(a.id)).map(a => [a.id, esc(String(a.name).replace('Home label printer', 'Our Labels')), esc(a.about), a.url, hex(a.color, '#171112'), hex(a.ink, '#ffffff')]) : LIST;
   // Call after signing in. Fetches what this person may see and remembers it on this phone for the menu.
   async function sync(sb) {
+    if (window.FamilyFeedback) window.FamilyFeedback.show(sb);
     try { const { data, error } = await sb.rpc('my_apps'); if (error) { if (/my_apps/.test(error.message)) forget(); return; } menu = data; localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* offline: keep the last list */ }
   }
-  function forget() { menu = null; try { localStorage.removeItem(KEY); } catch { /* no storage */ } }
+  function forget() { menu = null; if (window.FamilyFeedback) window.FamilyFeedback.hide(); try { localStorage.removeItem(KEY); } catch { /* no storage */ } }
   // A link that opens the label printer with these labels ready to check: [{ a: name, b: extra line, place, qr }]
   const label = rows => '/home-label-printer/#labels=' + btoa(unescape(encodeURIComponent(JSON.stringify(rows)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const ICON = '<svg class="i" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>';
@@ -49,4 +50,5 @@ a.who{align-self:flex-start;min-height:52px;font-weight:500;text-decoration:unde
   }
   addEventListener('pageshow', e => { if (e.persisted) { const x = document.querySelector('family-apps'); if (x) x.shadowRoot.querySelector('button').click(); } });
   window.FamilyApps = { list: LIST, icon: ICON, open, sync, forget, label, may: id => !Array.isArray(menu?.apps) || menu.apps.some(a => a.id === id) };
+  { const s = document.createElement('script'); s.src = '/family-recipes/feedback.js?v=6d18e9c9'; s.async = true; document.head.append(s); } // the Feedback button in every app
 })();
