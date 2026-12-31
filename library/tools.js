@@ -2,7 +2,8 @@
 window.LibraryTools = c => {
   'use strict';
   const {S, h, opts, ico, I, bar, clean, words, day, today, newId, toast, save, top, go, back, draw, pages} = c, $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-  const data = () => c.tools() || {places: [], items: [], projects: [], needs: []}, T = S.tool;
+  const T = S.tool; let seen = null, kept = null; // the museum pieces are kept in the same table, but they are not tools
+  const data = () => { const d = c.tools(); if (!d) return {places: [], items: [], projects: [], needs: []}; if (d !== seen) { seen = d; kept = {...d, items: d.items.filter(x => x.kind !== 'museum')}; } return kept; };
   const NEED = 'Tools need a small database update first. Run 021_tools.sql in Supabase.';
   const KINDS = [['tool', 'Tool'], ['fixing', 'Screws, plugs and fixings'], ['supply', 'Supplies and parts']], TYPES = [['shelf', 'Shelf'], ['drawer', 'Drawer'], ['box', 'Box or toolbox'], ['cabinet', 'Cabinet'], ['other', 'Something else']];
   const CLIMATE = [['dry', 'Dry, never freezing'], ['swings', 'Hot in summer, cold in winter'], ['damp', 'Damp or freezing']];
@@ -30,7 +31,7 @@ window.LibraryTools = c => {
   let quiet = false; // a form is open: do not draw over it
 
   /* ---- things ---- */
-  const item = id => data().items.find(x => x.id === id), counted = x => x.kind !== 'tool';
+  const item = id => (c.tools()?.items || []).find(x => x.id === id), counted = x => x.kind !== 'tool';
   const stock = x => list(x?.stock).map(s => ({p: place(s.p) ? s.p : '', n: num(s.n)})), sum = x => stock(x).reduce((a, s) => a + s.n, 0), where = x => { const w = [...new Set(stock(x).map(s => path(s.p)).filter(Boolean))]; return w.length ? w.join(' and ') : 'Place not known yet'; };
   const ART = [[/\bbits?\b|drill bit|countersink/, 'bits'], [/drill|driver machine|boormachine|sander/, 'drill'], [/plug|anchor|pins?\b|holder|wedge/, 'plugs'], [/detector|laser|multimeter/, 'detector'], [/tape measure|measure|rolmaat/, 'tape'], [/level|waterpas/, 'level'], [/silicone|sealant|glue|filler|paint|remover|foam/, 'sealant'], [/screw|nail|bolt|bracket|fixing|hook/, 'screws']];
   const art = x => './tools/' + ((ART.find(([re]) => re.test(words(x.name))) || [])[1] || (x.kind === 'fixing' ? 'screws' : x.kind === 'supply' ? 'box' : 'hand')) + '.png';
@@ -313,5 +314,5 @@ window.LibraryTools = c => {
     else if (t.id === 'toolfile') photoFile(t);
     else if (t.id === 'toolphotos') { const f = [...t.files], room = 6 - tray.shots.length; for (const file of f.slice(0, room)) tray.shots.push({file, url: URL.createObjectURL(file)}); draw(); if (f.length > room) toast('Six photos fit. Add the others after this.'); }
   });
-  return {results, count, hero, lent, loanLine, views, live, acts, submit, has: item, place, typing: () => quiet || !!$('.newplace') || lending || !!document.activeElement?.closest?.('#placeform,#placeedit,#needform,#toollend'), leave: v => { if (v === 'tooladd') { run++; busy = ''; empty(''); } if (v === 'toolreview') { found = null; empty(''); } if (v === 'tooledit') ed = null; if (v === 'tool') lending = false; }, NEED};
+  return {results, count, hero, path, placeOpts, lent, loanLine, views, live, acts, submit, has: item, place, typing: () => quiet || !!$('.newplace') || lending || !!document.activeElement?.closest?.('#placeform,#placeedit,#needform,#toollend'), leave: v => { if (v === 'tooladd') { run++; busy = ''; empty(''); } if (v === 'toolreview') { found = null; empty(''); } if (v === 'tooledit') ed = null; if (v === 'tool') lending = false; }, NEED};
 };
