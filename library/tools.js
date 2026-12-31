@@ -314,5 +314,5 @@ window.LibraryTools = c => {
     else if (t.id === 'toolfile') photoFile(t);
     else if (t.id === 'toolphotos') { const f = [...t.files], room = 6 - tray.shots.length; for (const file of f.slice(0, room)) tray.shots.push({file, url: URL.createObjectURL(file)}); draw(); if (f.length > room) toast('Six photos fit. Add the others after this.'); }
   });
-  return {results, count, hero, path, placeOpts, lent, loanLine, views, live, acts, submit, has: item, place, typing: () => quiet || !!$('.newplace') || lending || !!document.activeElement?.closest?.('#placeform,#placeedit,#needform,#toollend'), leave: v => { if (v === 'tooladd') { run++; busy = ''; empty(''); } if (v === 'toolreview') { found = null; empty(''); } if (v === 'tooledit') ed = null; if (v === 'tool') lending = false; }, NEED};
+  return {results, count, hero, path, pickPlace, lent, loanLine, views, live, acts, submit, has: item, place, typing: () => quiet || !!$('.newplace') || lending || !!document.activeElement?.closest?.('#placeform,#placeedit,#needform,#toollend'), leave: v => { if (v === 'tooladd') { run++; busy = ''; empty(''); } if (v === 'toolreview') { found = null; empty(''); } if (v === 'tooledit') ed = null; if (v === 'tool') lending = false; }, NEED};
 };

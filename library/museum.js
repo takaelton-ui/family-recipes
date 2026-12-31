@@ -23,7 +23,7 @@ window.LibraryMuseum = c => {
     <section><h2>Our memory</h2>${x.note ? `<p class="notes">${h(x.note)}</p><button class="link" data-a="museumedit" data-id="${h(x.id)}">Change it</button>` : `<p class="soft">Whose was it, and what do you remember about it?</p><button class="btn second" data-a="museumedit" data-id="${h(x.id)}">Write our memory</button>`}</section>
     ${s.check ? `<div class="tip still"><span><b>To check</b><span>${h(s.check)}</span></span></div>` : ''}
     <section><h2>Photos</h2><div class="tshots">${ph.map((p, i) => `<figure><img src="${h(T.link(p))}" alt="Photo ${i + 1} of ${h(x.name)}" loading="lazy"><button class="link" data-a="toolshotdrop" data-id="${h(x.id)}" data-p="${h(p)}">Remove</button></figure>`).join('')}<label class="addshot">${ico.cam}<span>Add a photo</span><input type="file" accept="image/*" multiple data-tshot="items" data-id="${h(x.id)}"></label></div><p id="tshotsay" class="soft" role="status"></p></section>
-    <section><h2>Where it is</h2><p>${h(where || 'Place not known yet')}</p></section>
+    <section><h2>Where it is</h2><label class="f mplace">Place${TL.pickPlace('mu-place', TL.place(list(x.stock)[0]?.p) ? x.stock[0].p : '').replace('<select ', `<select data-muplace="${h(x.id)}" data-was="${h(list(x.stock)[0]?.p || '')}" `)}</label></section>
     ${window.FamilyApps?.label && FamilyApps.may('labels') ? `<a class="btn second" style="text-decoration:none" href="${h(FamilyApps.label([{a: x.name, b: s.year || '', place: where, qr: location.origin + location.pathname + '?tool=' + x.id}]))}">Print a label with a QR code</a>` : ''}
     ${from.length ? `<p class="soft">Facts from ${from.map(f => `<a href="${h(f[1])}" target="_blank" rel="noopener noreferrer">${h(f[0])}</a>`).join(', ')}</p>` : ''}
     <button class="btn plain" data-a="museumdrop" data-id="${h(x.id)}">Remove from the museum</button></main>`;
@@ -38,7 +38,7 @@ window.LibraryMuseum = c => {
     ${ed.id ? '' : `<label class="f">Photo<input type="file" id="mufile" accept="image/*"></label>`}
     ${field('year', 'Year (optional)', 'maxlength="40" placeholder="2000, or about 1995"')}${field('what', 'What is it (optional)', 'maxlength="80" placeholder="Mobile phone"')}${field('maker', 'Made by (optional)', 'maxlength="80"')}
     ${area('note', 'Our memory (optional)', 1000, 'Whose was it, and what do you remember?')}${area('about', 'Its story (optional)', 1500)}${area('facts', 'Look closer, one fact on each line (optional)', 1500)}
-    <label class="f">Where is it<select data-mu="p">${TL.placeOpts(ed.p, 'I don’t know yet')}</select></label><div class="foot"><button class="btn">Save</button></div></form></main>`;
+    <label class="f">Where is it${TL.pickPlace('mu-p', ed.p).replace('<select ', `<select data-mu="p" data-was="${h(ed.p)}" `)}</label><div class="foot"><button class="btn">Save</button></div></form></main>`;
   }
   const open = x => { const s = x ? story(x) : {}; file = null; ed = {id: x?.id || '', name: x?.name || '', year: s.year || '', what: s.what || '', maker: s.maker || '', about: s.about || '', facts: list(s.facts).join('\n'), note: x?.note || '', p: list(x?.stock)[0]?.p || ''}; go({v: 'museumedit'}); };
   async function submit(id, f) {
@@ -47,8 +47,12 @@ window.LibraryMuseum = c => {
     const ok = await save(async () => { if (x) return T.change('items', iid, row); const photos = file ? [await T.photo(file)] : []; await T.add('items', [{id: iid, kind: 'museum', counted: today(), photos, ...row}]); });
     if (!ok) { b.disabled = false; return; } const fresh = !ed.id; ed = null; file = null; back(); if (fresh) go({v: 'museum', id: iid}); toast(fresh ? 'Added to the museum' : 'Saved');
   }
-  document.addEventListener('input', e => { const k = e.target.dataset?.mu; if (k && ed) ed[k] = e.target.value; });
-  document.addEventListener('change', e => { if (e.target.id === 'mufile') file = e.target.files[0] || null; });
+  document.addEventListener('input', e => { const k = e.target.dataset?.mu; if (k && ed && !(k === 'p' && e.target.value === '+')) ed[k] = e.target.value; });
+  document.addEventListener('change', async e => {
+    const t = e.target, x = piece(t.dataset?.muplace); if (t.id === 'mufile') file = t.files[0] || null; if (t.value === '+') return; // the small form for a new place comes from the tools
+    if (t.dataset?.mu === 'p' && ed) ed.p = t.value;
+    if (x) { const old = x.stock, p = t.value; if (await save(() => T.change('items', x.id, {stock: [{p, n: 1}]}))) toast(p ? `It is in ${TL.path(p)}` : 'Place removed', 'Undo', () => save(() => T.change('items', x.id, {stock: old}))); else t.value = list(old)[0]?.p || ''; }
+  });
   const acts = {
     museum: d => go({v: 'museum', id: d.id}), museumadd: () => open(null), museumedit: d => open(piece(d.id)),
     museumdrop: async d => { if (await save(() => T.hide('items', d.id, true))) { back(); toast('Removed from the museum', 'Undo', () => save(() => T.hide('items', d.id, false))); } }

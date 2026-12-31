@@ -697,7 +697,7 @@ document.addEventListener('submit', async e => {
 });
 
 /* ---- start ---- */
-function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) { const y = scrollY, typing = $('#piecename')?.value; drawBook(t.id); if (typing) $('#piecename').value = typing; if (scrollY !== y) scrollTo(0, y); } else if (G.live.includes(t.v) || Q.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (MU.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (TL.live.includes(t.v)) { if (TL.typing()) return; const y = scrollY; draw(); scrollTo(0, y); } else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
+function changed() { const t = top(); if (!t) { if ($('#results')) results(); } else if (t.v === 'book' && !lending) { const y = scrollY, typing = $('#piecename')?.value; drawBook(t.id); if (typing) $('#piecename').value = typing; if (scrollY !== y) scrollTo(0, y); } else if (G.live.includes(t.v) || Q.live.includes(t.v)) { const y = scrollY; draw(); scrollTo(0, y); } else if (MU.live.includes(t.v)) { if (TL.typing()) return; const y = scrollY; draw(); scrollTo(0, y); } else if (TL.live.includes(t.v)) { if (TL.typing()) return; const y = scrollY; draw(); scrollTo(0, y); } else if (t.v === 'missing' && !hunt) { const y = scrollY; drawMissing(); scrollTo(0, y); } }
 let turn = 0;
 async function refresh() {
   const n = ++turn; let d; try { d = await S.load(); } catch (e) { if (!ready) throw e; return; }
